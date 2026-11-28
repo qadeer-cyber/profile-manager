@@ -1,0 +1,40 @@
+name: AZWAH workflow token diagnosis (temporary)
+# Why the release workflow's GITHUB_TOKEN gets 403 on writes although "Contents: write" is granted. Creates and deletes
+# throwaway refs/releases named azwah-diag-*; nothing else is touched. Starts only on a push whose message carries its tag.
+on:
+  push:
+    branches: [claude/tender-ptolemy-qh7bh3]
+permissions:
+  actions: read
+  contents: write
+env:
+  SOURCE_SHA: 55012acc1962b7eae0f8d95a7cb746602ac22288
+jobs:
+  diagnose:
+    if: contains(github.event.head_commit.message, '[azwah-token-diagnose]')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Probe
+        run: |
+          set +e
+          show() { echo "--- $1"; grep -iE '^(HTTP|x-accepted-github-permissions|x-oauth-scopes)|"message"' "$2" | head -6; }
+          echo "actor=$GITHUB_ACTOR triggering_actor=$GITHUB_TRIGGERING_ACTOR event=$GITHUB_EVENT_NAME ref=$GITHUB_REF"
+          gh api -i "repos/$GH_REPO" > r.txt 2>&1; show "GET repo" r.txt
+          gh api "repos/$GH_REPO" --jq '{permissions, default_branch, visibility, owner: .owner.type, allow_forking}' 2>&1 | head -5
+          DEFAULT=$(gh api "repos/$GH_REPO" --jq .default_branch 2>/dev/null)
+          DEFAULT_SHA=$(gh api "repos/$GH_REPO/commits/$DEFAULT" --jq .sha 2>/dev/null)
+          echo "default branch $DEFAULT at $DEFAULT_SHA"
+          gh api "repos/$GH_REPO/compare/$DEFAULT_SHA...$SOURCE_SHA" --jq '{status, ahead_by, behind_by, files_changed: ([.files[]?.filename] | map(select(startswith(".github/workflows"))) | length)}' 2>&1 | head -3
+          TAG1="azwah-diag-default-$GITHUB_RUN_ID"; TAG2="azwah-diag-source-$GITHUB_RUN_ID"
+          gh api -i --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG1" -f sha="$DEFAULT_SHA" > t1.txt 2>&1; show "POST tag at default-branch head" t1.txt
+          gh api -i --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG2" -f sha="$SOURCE_SHA" > t2.txt 2>&1; show "POST tag at tested commit" t2.txt
+          gh api -i --method POST "repos/$GH_REPO/releases" -f tag_name="azwah-diag-draft-$GITHUB_RUN_ID" -f target_commitish="$DEFAULT_SHA" -F draft=true -f name=diag > d.txt 2>&1; show "POST draft release at default-branch head" d.txt
+          # clean up whatever was created
+          gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$TAG1" >/dev/null 2>&1 && echo "removed $TAG1"
+          gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$TAG2" >/dev/null 2>&1 && echo "removed $TAG2"
+          RID=$(gh api "repos/$GH_REPO/releases" --jq ".[] | select(.name==\"diag\" and .draft==true) | .id" 2>/dev/null | head -1)
+          [ -n "$RID" ] && gh api --method DELETE "repos/$GH_REPO/releases/$RID" >/dev/null 2>&1 && echo "removed draft release $RID"
+          exit 0
