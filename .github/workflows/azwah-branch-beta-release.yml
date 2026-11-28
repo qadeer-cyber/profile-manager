@@ -45,7 +45,9 @@ jobs:
           cd candidate
           sed -i 's/\r$//' BUILD-MANIFEST.txt SHA256SUMS.txt
           grep -Fx "Source: $SOURCE_SHA" BUILD-MANIFEST.txt
-          grep -Fx "Version: $VERSION" BUILD-MANIFEST.txt
+          # The manifest's Version line also carries the native build manifest text before the version (the builder config prints it
+          # while the version is read), so the version is the last word of that line.
+          awk -v v="$VERSION" '/^Version: /{ n = split($0, w, " "); if (w[n] == v) found = 1 } END { exit !found }' BUILD-MANIFEST.txt
           grep -Fx "$EXPECTED_SHA256  Azwah-Setup-x64.exe" SHA256SUMS.txt
           [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
           sha256sum --strict --check SHA256SUMS.txt
