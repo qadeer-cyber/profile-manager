@@ -123,7 +123,7 @@ import { processCommandLine } from './proc.js';
 import { copyProfileTree } from './profile-copy.js';
 import {
   assertKnownAssignments, assignExtension, copyExtensionAssignments, deleteExtension, importUnpackedExtension,
-  listExtensions, mustExtension, profileExtensions, publicExtension, replaceProfileExtensions,
+  listExtensions, mustExtension, profileExtensions, extensionsByProfile, publicExtension, replaceProfileExtensions,
   setExtensionEnabled, unassignExtension,
 } from './extensions.js';
 import { proxyTestInsecureTls } from './testflags.js';
@@ -207,7 +207,7 @@ export function reencryptSecrets() {
 }
 
 let proxyByIdStatement = null;
-const row2p = r => {
+const row2p = (r, batch) => {
   if (!r) return r;
   proxyByIdStatement ||= db.prepare('SELECT * FROM proxies WHERE id=?');
   const lib = r.proxy_id ? proxyByIdStatement.get(r.proxy_id) : null;
@@ -223,7 +223,7 @@ const row2p = r => {
   delete r.browser_settings;
   const webrtcSettings = r.webrtc_settings ? JSON.parse(r.webrtc_settings) : { ...DEFAULT_WEBRTC_SETTINGS };
   delete r.webrtc_settings;
-  const extensions = profileExtensions(r.id);
+  const extensions = batch ? (batch.extensions.get(r.id) || []) : profileExtensions(r.id);
   let advancedSettings = normalizeAdvancedSettings({});
   if (r.advanced_settings) { try { advancedSettings = normalizeAdvancedSettings(JSON.parse(r.advanced_settings)); } catch { /* keep defaults when the stored JSON is unreadable */ } }
   delete r.advanced_settings;
@@ -413,7 +413,9 @@ function insert(v) {
   return id;
 }
 function list({ q = '', tag = '', folder, workspaceId } = {}) {
-  let l = db.prepare('SELECT * FROM profiles WHERE deleted_at IS NULL ORDER BY created_at DESC').all().map(row2p)
+  // PM_PROFILE_LIST_PER_ROW=1 keeps the original per-profile extension query; used to prove both give the same list.
+  const batch = process.env.PM_PROFILE_LIST_PER_ROW === '1' ? null : { extensions: extensionsByProfile() };
+  let l = db.prepare('SELECT * FROM profiles WHERE deleted_at IS NULL ORDER BY created_at DESC').all().map(row => row2p(row, batch))
     .filter(p => { try { assertWorkspaceAccess(p.workspaceId); return true; } catch { return false; } });
   if (q) { const s = String(q).toLowerCase(); l = l.filter(p => (p.name + ' ' + p.notes + ' ' + p.tags.join(' ') + ' ' + p.folder).toLowerCase().includes(s)); }
   if (tag) l = l.filter(p => p.tags.includes(tag));

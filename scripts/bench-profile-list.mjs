@@ -24,6 +24,8 @@ const cases = [
   ['profile-table search "Bench 99"', '/profile-table?q=Bench%2099&pageSize=50'],
   ['profile-table sort by name', '/profile-table?sort=name&dir=asc&pageSize=50'],
   ['profile-table last page', `/profile-table?page=${Math.ceil(N / 50)}&pageSize=50`],
+  ['plain list (all profiles)', '/profiles'],
+  ['plain list, search', '/profiles?q=Bench%2099'],
   ['meta (UI route)', '/meta', '/api'],
 ];
 const rows = [];

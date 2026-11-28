@@ -202,6 +202,21 @@ export function profileExtensions(profileId) {
     });
 }
 
+// Every profile's extensions in one query (the profile list builds all profiles; one query per profile dominated it).
+// Same rows, order and shape as profileExtensions(); a profile with none is simply absent from the map.
+let allProfileExtensionsStatement = null;
+export function extensionsByProfile() {
+  allProfileExtensionsStatement ||= db.prepare(`SELECT pe.profile_id AS pm_profile_id, e.*, pe.enabled FROM extensions e
+    JOIN profile_extensions pe ON pe.extension_id = e.id ORDER BY e.name, e.id`);
+  const byProfile = new Map();
+  for (const { pm_profile_id, ...row } of allProfileExtensionsStatement.all()) {
+    const { enabled, ...rest } = publicExtension(row);
+    if (!byProfile.has(pm_profile_id)) byProfile.set(pm_profile_id, []);
+    byProfile.get(pm_profile_id).push({ ...rest, enabled: !!row.enabled });
+  }
+  return byProfile;
+}
+
 export function parseExtensionAssignments(value) {
   if (!Array.isArray(value) || value.length > 50) invalid('extensionAssignments must be an array of at most 50 entries');
   const seen = new Set();
