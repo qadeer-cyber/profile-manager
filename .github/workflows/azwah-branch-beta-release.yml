@@ -54,11 +54,7 @@ jobs:
           [[ "$(sha256sum Azwah-Setup-x64.exe | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
           TAG="azwah-v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists. Review its assets before retrying."; exit 1; fi
-          # Show why GitHub refuses, if it does (permission names are in the response headers).
-          if ! gh api -i --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" > ref-response.txt 2>&1; then
-            grep -iE '^(HTTP|x-accepted-github-permissions|x-github-request-id)|message|documentation_url' ref-response.txt || cat ref-response.txt
-            exit 1
-          fi
+          # The release call creates the tag itself, at the tested commit (creating the tag as a separate ref was refused with 403).
           cat > notes.md <<'NOTES'
           AZWAH 2.0.0-beta.2 (pre-release, owner-requested).
 
@@ -70,6 +66,6 @@ jobs:
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "$TAG" --verify-tag --prerelease --title "AZWAH $VERSION" \
+          gh release create "$TAG" --target "$SOURCE_SHA" --prerelease --title "AZWAH $VERSION" \
             --notes-file notes.md Azwah-Setup-x64.exe SHA256SUMS.txt BUILD-MANIFEST.txt
           gh release view "$TAG" --json url,isPrerelease,assets --jq '{url, isPrerelease, assets: [.assets[] | {name, size, digest}]}'
