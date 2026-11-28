@@ -54,7 +54,11 @@ jobs:
           [[ "$(sha256sum Azwah-Setup-x64.exe | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
           TAG="azwah-v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists. Review its assets before retrying."; exit 1; fi
-          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" >/dev/null
+          # Show why GitHub refuses, if it does (permission names are in the response headers).
+          if ! gh api -i --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" > ref-response.txt 2>&1; then
+            grep -iE '^(HTTP|x-accepted-github-permissions|x-github-request-id)|message|documentation_url' ref-response.txt || cat ref-response.txt
+            exit 1
+          fi
           cat > notes.md <<'NOTES'
           AZWAH 2.0.0-beta.2 (pre-release, owner-requested).
 
