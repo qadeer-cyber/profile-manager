@@ -98,6 +98,7 @@ import { createBackup, createEncryptedBackup, createProfileBackup, inspectBackup
 import { boundedConcurrency, mapPool, profilesFromCsv, cleanProxyLines, formatBulkName, proxyDuplicateKey } from './bulk.js';
 import { dashboardStats } from './dashboard.js';
 import { createView, deleteView, listViews, queryProfiles, updateView } from './profile-table.js';
+import { reapProfileProcesses } from './profile-reaper.js';
 import { createProfileFolder, deleteProfileFolder, listProfileFolders, moveProfileFolder } from './profile-folders.js';
 import { cleanupStorage, inspectStorage } from './storage.js';
 import { appendJobItem, createJob, finishJob, getJob, listJobs } from './jobs.js';
@@ -458,6 +459,7 @@ async function purgeProfile(id, confirmName) {
     confirmName,
     stopFn: async i => engine.stop(i),
     isRunningFn: i => engine.isRunning(i),
+    reapFn: i => reapProfileProcesses(userDataDir(i)),
   });
 }
 const headlessDefault = () => process.env.HEADLESS === '1' || getSetting('defaultHeadless', false);
