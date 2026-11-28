@@ -344,7 +344,7 @@ test('M4 schema upgrade preserves existing workspace and proxy references and su
       .run('x', 'Proxy', 'http', 'localhost', 8080, 'ss:v1:synthetic', 't', 't');
     db.prepare('INSERT INTO profiles (id,name,folder,workspace_id,proxy_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
       .run('p', 'Original', 'Original folder', 'w', 'x', 't', 't');
-    assert.deepEqual(migrate(db).applied, [20, 21]);
+    assert.deepEqual(migrate(db).applied, migrations.filter(m => m.version >= 20).map(m => m.version));
     assert.deepEqual(db.prepare('SELECT name,folder,workspace_id,proxy_id,favorite FROM profiles WHERE id=?').get('p'),
       { name: 'Original', folder: 'Original folder', workspace_id: 'w', proxy_id: 'x', favorite: 0 });
     assert.equal(db.prepare('SELECT password FROM proxies WHERE id=?').get('x').password, 'ss:v1:synthetic');
