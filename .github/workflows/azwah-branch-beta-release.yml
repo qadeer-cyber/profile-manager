@@ -14,9 +14,9 @@ concurrency:
   group: azwah-branch-beta-release
 env:
   VERSION: '2.0.0-beta.2'
-  SOURCE_SHA: 221340e67fabf1e86ec3b7f588432c4a2d135617
-  ACCEPTANCE_RUN: 'FILL-IN'
-  EXPECTED_SHA256: 'FILL-IN'
+  SOURCE_SHA: 55012acc1962b7eae0f8d95a7cb746602ac22288
+  ACCEPTANCE_RUN: '46186135932'
+  EXPECTED_SHA256: 'f432725e6b256ba4a86f7b57899434e97b6426574e83e720b57dc846f87ca8ec'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
