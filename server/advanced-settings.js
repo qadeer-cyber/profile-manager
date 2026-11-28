@@ -62,7 +62,7 @@ function integerIn(value, min, max, tab, label) {
 function validateExperimental(value) {
   const base = { canvasReadback: 'off', webglReadback: 'off' };
   if (value == null) return base;
-  const input = section(value, ['canvasReadback', 'webglReadback', 'hardwareIdentity', 'audioReadback'], 'fingerprint');
+  const input = section(value, ['canvasReadback', 'webglReadback', 'hardwareIdentity', 'audioReadback', 'strict', 'seedEpoch'], 'fingerprint');
   const canvasReadback = input.canvasReadback ?? base.canvasReadback;
   const webglReadback = input.webglReadback ?? base.webglReadback;
   if (canvasReadback !== 'off' && canvasReadback !== 'prototype') invalid('experimental.canvasReadback must be off or prototype', 'fingerprint');
@@ -72,7 +72,13 @@ function validateExperimental(value) {
   if (hardwareIdentity !== 'off' && hardwareIdentity !== 'prototype') invalid('experimental.hardwareIdentity must be off or prototype', 'fingerprint');
   const audioReadback = input.audioReadback ?? 'off';
   if (audioReadback !== 'off' && audioReadback !== 'prototype') invalid('experimental.audioReadback must be off or prototype', 'fingerprint');
-  return { canvasReadback, webglReadback, ...(hardwareIdentity === 'prototype' && { hardwareIdentity }), ...(audioReadback === 'prototype' && { audioReadback }) };
+  // Strict preset (AZWAH Chromium): launch only when every protection is present and a proxy is assigned (stored only when on).
+  const strict = input.strict ?? 'off';
+  if (strict !== 'off' && strict !== 'on') invalid('experimental.strict must be off or on', 'fingerprint');
+  // Fingerprint generation: 0 (default) or a positive integer the user bumps to get a new, equally stable fingerprint.
+  const seedEpoch = input.seedEpoch ?? 0;
+  if (!Number.isInteger(seedEpoch) || seedEpoch < 0 || seedEpoch > 1_000_000) invalid('experimental.seedEpoch must be an integer from 0 to 1000000', 'fingerprint');
+  return { canvasReadback, webglReadback, ...(hardwareIdentity === 'prototype' && { hardwareIdentity }), ...(audioReadback === 'prototype' && { audioReadback }), ...(strict === 'on' && { strict }), ...(seedEpoch > 0 && { seedEpoch }) };
 }
 function validateUserAgent(value) {
   const input = section(value, ['mode'], 'identity');
@@ -190,7 +196,7 @@ export function validateAdvancedSettings(value, previous = DEFAULT_ADVANCED_SETT
   const base = previous && typeof previous === 'object' ? previous : DEFAULT_ADVANCED_SETTINGS;
   if (value == null || typeof value !== 'object' || Array.isArray(value)) invalid('advancedSettings must be an object');
   if (!keysOf(value).length) return finishAdvanced(base);
-  if (keysOf(value).some(key => !['runtime', 'userAgent', 'geolocation', 'screen', 'preferences', 'fingerprint', 'experimental', 'deviceIdentity', 'macLabel', 'macLabelMode', 'proxyLaunch'].includes(key))) invalid('Unknown advancedSettings field');
+  if (keysOf(value).some(key => !['runtime', 'userAgent', 'geolocation', 'screen', 'preferences', 'fingerprint', 'experimental', 'deviceIdentity', 'macLabel', 'macLabelMode', 'proxyLaunch', 'deviceName'].includes(key))) invalid('Unknown advancedSettings field');
   const out = clone(base);
   if ('runtime' in value) out.runtime = value.runtime;
   if ('userAgent' in value) out.userAgent = validateUserAgent(value.userAgent);
@@ -216,6 +222,12 @@ export function validateAdvancedSettings(value, previous = DEFAULT_ADVANCED_SETT
       if (out.macLabelMode === 'manual') validateMacLabel('');
       delete out.macLabel;
     } else out.macLabel = validateMacLabel(value.macLabel);
+  }
+  // Owner's own name for the device this profile stands for (stored only when set).
+  if ('deviceName' in value) {
+    const name = value.deviceName == null ? '' : value.deviceName;
+    if (typeof name !== 'string' || /[\u0000-\u001f\u007f]/.test(name) || name.trim().length > 60) invalid('deviceName must be text of at most 60 characters', 'identity');
+    if (name.trim()) out.deviceName = name.trim(); else delete out.deviceName;
   }
   return finishAdvanced(out);
 }

@@ -41,7 +41,10 @@ import { geoIpCredentials, clearGeoIpCredentials, geoIpStatus, saveGeoIpCredenti
 import { privacyEngineReport } from './privacy-engine-report.js';
 import { advancedPrivacyScorecards } from './privacy-acceptance.js';
 import { buildGoogleCompatReport } from './google-compat-report.js';
-import { azwahNativeAvailable } from './browser-runtime/azwah-native.js';
+import { azwahNativeAvailable, azwahNativeFeatures } from './browser-runtime/azwah-native.js';
+import { presetSettings, strictAvailability } from './protection-presets.js';
+import { deviceSummaryFor } from './device-summary.js';
+import { normalizeMacQuery } from './mac-label.js';
 import { browserEngineArchitectureReport, browserUpdateManagerReport, browserEngineCapabilityMatrix, buildProfileConfigModel } from './browser-runtime/index.js';
 import { buildEngineStockReport } from './engine-stock-report.js';
 import { readWindowState } from './window-state.js';
@@ -92,9 +95,11 @@ import {
 import { automationDriversReport, installAutomationDrivers } from './automation-drivers.js';
 import { readSavedTabs } from './tab-restore.js';
 import { createBackup, createEncryptedBackup, createProfileBackup, inspectBackup, restoreBackup } from './backup.js';
-import { boundedConcurrency, mapPool, profilesFromCsv } from './bulk.js';
+import { boundedConcurrency, mapPool, profilesFromCsv, cleanProxyLines, formatBulkName, proxyDuplicateKey } from './bulk.js';
 import { dashboardStats } from './dashboard.js';
 import { createView, deleteView, listViews, queryProfiles, updateView } from './profile-table.js';
+import { reapProfileProcesses } from './profile-reaper.js';
+import { SAVED_MAC_LABEL_SQL } from './migrations.js';
 import { createProfileFolder, deleteProfileFolder, listProfileFolders, moveProfileFolder } from './profile-folders.js';
 import { cleanupStorage, inspectStorage } from './storage.js';
 import { appendJobItem, createJob, finishJob, getJob, listJobs } from './jobs.js';
@@ -118,7 +123,7 @@ import { processCommandLine } from './proc.js';
 import { copyProfileTree } from './profile-copy.js';
 import {
   assertKnownAssignments, assignExtension, copyExtensionAssignments, deleteExtension, importUnpackedExtension,
-  listExtensions, mustExtension, profileExtensions, publicExtension, replaceProfileExtensions,
+  listExtensions, mustExtension, profileExtensions, extensionsByProfile, publicExtension, replaceProfileExtensions,
   setExtensionEnabled, unassignExtension,
 } from './extensions.js';
 import { proxyTestInsecureTls } from './testflags.js';
@@ -201,12 +206,16 @@ export function reencryptSecrets() {
   return n;
 }
 
-const row2p = r => {
+let proxyByIdStatement = null;
+const row2p = (r, batch) => {
   if (!r) return r;
-  const lib = r.proxy_id ? db.prepare('SELECT * FROM proxies WHERE id=?').get(r.proxy_id) : null;
+  proxyByIdStatement ||= db.prepare('SELECT * FROM proxies WHERE id=?');
+  const lib = r.proxy_id ? proxyByIdStatement.get(r.proxy_id) : null;
   let proxy = null, secretError = null;
   if (lib) {
-    proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '' };
+    proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
+      // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
+      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
   }
   delete r.proxy; // legacy inline column (cleared by migration v6)
@@ -214,7 +223,7 @@ const row2p = r => {
   delete r.browser_settings;
   const webrtcSettings = r.webrtc_settings ? JSON.parse(r.webrtc_settings) : { ...DEFAULT_WEBRTC_SETTINGS };
   delete r.webrtc_settings;
-  const extensions = profileExtensions(r.id);
+  const extensions = batch ? (batch.extensions.get(r.id) || []) : profileExtensions(r.id);
   let advancedSettings = normalizeAdvancedSettings({});
   if (r.advanced_settings) { try { advancedSettings = normalizeAdvancedSettings(JSON.parse(r.advanced_settings)); } catch { /* keep defaults when the stored JSON is unreadable */ } }
   delete r.advanced_settings;
@@ -235,18 +244,24 @@ const row2p = r => {
     macLabel: advancedSettings.macLabel || deriveMacLabel(r.id), macLabelMode: advancedSettings.macLabel ? advancedSettings.macLabelMode || 'manual' : 'derived', extensions, tags: JSON.parse(r.tags), proxy, automationEnabled: !!r.automation_enabled, running: engine.isRunning(r.id), ...(secretError && { secretError }), ...(chromeLaunchMode && { chromeLaunchMode }) };
 };
 // Each profile's MAC label must be its own: refuse one that another profile already shows.
-function macLabelsInUse(selfId) {
-  const used = new Set();
-  for (const row of db.prepare('SELECT id, advanced_settings FROM profiles').all()) {
+// A profile with no saved label shows one derived from its id, so both kinds are checked. Saved labels are found through the
+// index on the saved label (migration 22), so creating a profile does not read every profile's settings.
+let savedLabelHitsStatement = null, unsavedLabelRowsStatement = null;
+function macLabelTaken(label, selfId) {
+  // Both queries use the index on the saved label (migration 22).
+  savedLabelHitsStatement ||= db.prepare(`SELECT id, advanced_settings FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) = ?`);
+  unsavedLabelRowsStatement ||= db.prepare(`SELECT id FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) IS NULL UNION ALL SELECT id FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) = ''`);
+  for (const row of savedLabelHitsStatement.all(String(label))) {
     if (row.id === selfId) continue;
-    let saved = null;
-    try { saved = JSON.parse(row.advanced_settings || '{}').macLabel || null; } catch {}
-    used.add(saved || deriveMacLabel(row.id));
+    try { if (JSON.parse(row.advanced_settings || '{}').macLabel === label) return true; } catch {}
   }
-  return used;
+  for (const row of unsavedLabelRowsStatement.all()) {
+    if (row.id !== selfId && deriveMacLabel(row.id) === label) return true;
+  }
+  return false;
 }
 function assertMacLabelFree(label, selfId) {
-  if (macLabelsInUse(selfId).has(label)) throw Object.assign(err(409, 'Another profile already uses this MAC label.'), { code: 'MAC_LABEL_IN_USE' });
+  if (macLabelTaken(label, selfId)) throw Object.assign(err(409, 'Another profile already uses this MAC label.'), { code: 'MAC_LABEL_IN_USE' });
 }
 // A profile made from a template gets its own MAC, never the template's.
 function withoutMacLabel(v) {
@@ -255,8 +270,7 @@ function withoutMacLabel(v) {
   return { ...v, advancedSettings };
 }
 function freeRandomMacLabel() {
-  const used = macLabelsInUse(null);
-  for (;;) { const label = randomMacLabel(); if (!used.has(label)) return label; }
+  for (;;) { const label = randomMacLabel(); if (!macLabelTaken(label, null)) return label; }
 }
 const publicP = p => {
   if (!p) return p;
@@ -284,6 +298,8 @@ const publicP = p => {
     } catch { /* profile dir not created yet */ }
   }
   out.tabRestore = tabRestore;
+  // Which device this profile stands for (own name, what it reports as, MAC label, short code).
+  out.device = deviceSummaryFor(p);
   const mode = proxy_id && p.browserEngine !== 'firefox' && (['azwah-native', 'custom-native-chromium', 'stable-chrome'].includes(p.advancedSettings?.runtime) ||
     (process.env.AZWAH_STABLE_CHROME_EDITION === '1' && p.advancedSettings?.runtime !== 'privacy')) &&
     p.advancedSettings?.proxyLaunch !== 'manual'
@@ -360,6 +376,12 @@ function validate(b, prev) {
   // Automation profiles stay on the previous default: AZWAH Chromium launches are manual-only.
   if (!prev && browserEngine === 'chromium' && !automationEnabled && advancedSettings.runtime === 'compatibility' && azwahNativeAvailable()) {
     advancedSettings.runtime = 'azwah-native';
+    // New AZWAH Chromium profiles start with the Standard protection preset (the protections this build contains),
+    // unless the request chose its own. The profile editor and API can turn it off.
+    if (!(b.advancedSettings && typeof b.advancedSettings === 'object' && 'experimental' in b.advancedSettings)) {
+      const { strict: _off, ...standard } = presetSettings('standard', azwahNativeFeatures());
+      advancedSettings.experimental = { ...advancedSettings.experimental, ...standard };
+    }
   }
   let workspaceId = prev?.workspaceId ?? null;
   if ('workspaceId' in b) workspaceId = b.workspaceId == null || b.workspaceId === '' ? null : String(b.workspaceId);
@@ -391,13 +413,70 @@ function insert(v) {
   return id;
 }
 function list({ q = '', tag = '', folder, workspaceId } = {}) {
-  let l = db.prepare('SELECT * FROM profiles WHERE deleted_at IS NULL ORDER BY created_at DESC').all().map(row2p)
+  // PM_PROFILE_LIST_PER_ROW=1 keeps the original per-profile extension query; used to prove both give the same list.
+  const batch = process.env.PM_PROFILE_LIST_PER_ROW === '1' ? null : { extensions: extensionsByProfile() };
+  let l = db.prepare('SELECT * FROM profiles WHERE deleted_at IS NULL ORDER BY created_at DESC').all().map(row => row2p(row, batch))
     .filter(p => { try { assertWorkspaceAccess(p.workspaceId); return true; } catch { return false; } });
   if (q) { const s = String(q).toLowerCase(); l = l.filter(p => (p.name + ' ' + p.notes + ' ' + p.tags.join(' ') + ' ' + p.folder).toLowerCase().includes(s)); }
   if (tag) l = l.filter(p => p.tags.includes(tag));
   if (folder !== undefined && folder !== '__all') l = l.filter(p => p.folder === folder);
   if (workspaceId) l = l.filter(p => p.workspaceId === workspaceId);
   return l;
+}
+// Filter, sort and page on light rows (only the columns the table query reads), then build the full profile object for
+// the one page that is returned. The query code is queryProfiles(), the same as before, so the result is identical; what
+// changes is that 10,000 profiles are no longer each fully built (settings validated, extensions looked up) per request.
+// The label derived from an id never changes, and hashing it for every profile on every search dominated the request.
+const deviceFieldsCache = new Map();
+const derivedLabels = new Map();
+const derivedLabelOf = id => { let label = derivedLabels.get(id); if (!label) { label = deriveMacLabel(id); derivedLabels.set(id, label); } return label; };
+let lightRowsStatement = null;
+function lightProfiles({ folder, workspaceId }, needDeviceFields) {
+  lightRowsStatement ||= db.prepare(`SELECT p.id, p.name, p.notes, p.tags, p.folder, p.favorite, p.browser_engine, p.workspace_id, p.last_error,
+      p.last_launched_at, p.updated_at, p.created_at, p.proxy_id, p.advanced_settings, x.host AS proxy_host, x.last_test_status AS proxy_last_test
+    FROM profiles p LEFT JOIN proxies x ON x.id = p.proxy_id WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC`);
+  const rows = [];
+  for (const r of lightRowsStatement.all()) {
+    const wid = r.workspace_id || null;
+    try { assertWorkspaceAccess(wid); } catch { continue; }
+    const light = {
+      id: r.id, name: r.name, notes: r.notes, tags: JSON.parse(r.tags), folder: r.folder, favorite: !!r.favorite,
+      browserEngine: r.browser_engine === 'firefox' ? 'firefox' : 'chromium', workspaceId: wid, last_error: r.last_error,
+      last_launched_at: r.last_launched_at, updated_at: r.updated_at, created_at: r.created_at, proxy_id: r.proxy_id, proxyId: r.proxy_id || null,
+      running: engine.isRunning(r.id),
+      proxy: r.proxy_id && r.proxy_host != null ? { host: r.proxy_host, lastTest: { status: r.proxy_last_test ?? null } } : null,
+    };
+    if (needDeviceFields) {
+      // Settings that mention neither key cannot produce a device name or a saved label (invalid settings fall back to defaults,
+      // which have neither). Rows that do mention them are validated in full once and remembered by their exact settings text.
+      let advanced = {};
+      const text = r.advanced_settings;
+      if (text && (text.includes('"deviceName"') || text.includes('"macLabel"'))) {
+        advanced = deviceFieldsCache.get(text);
+        if (!advanced) {
+          let normalized = normalizeAdvancedSettings({});
+          try { normalized = normalizeAdvancedSettings(JSON.parse(text)); } catch { /* defaults, as in row2p */ }
+          advanced = { deviceName: normalized.deviceName, macLabel: normalized.macLabel };
+          if (deviceFieldsCache.size >= 50000) deviceFieldsCache.clear();
+          deviceFieldsCache.set(text, advanced);
+        }
+      }
+      light.advancedSettings = { deviceName: advanced.deviceName };
+      light.macLabel = advanced.macLabel || derivedLabelOf(r.id);
+    }
+    if (folder !== undefined && folder !== '__all' && light.folder !== folder) continue;
+    if (workspaceId && light.workspaceId !== workspaceId) continue;
+    rows.push(light);
+  }
+  return rows;
+}
+function profileTablePage(query) {
+  const needDeviceFields = String(query.q || '').trim() !== '';
+  const result = queryProfiles(lightProfiles({ folder: query.folder, workspaceId: query.workspaceId }, needDeviceFields), query);
+  const ids = result.items.map(item => item.id);
+  const full = new Map();
+  if (ids.length) for (const row of db.prepare(`SELECT * FROM profiles WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)) full.set(row.id, row2p(row));
+  return { ...result, items: ids.map(id => publicP(full.get(id))).filter(Boolean) };
 }
 function cloneMode(body) {
   if (body.mode !== undefined && body.mode !== 'settings' && body.mode !== 'data') throw err(400, 'mode must be "settings" or "data"');
@@ -439,6 +518,7 @@ async function purgeProfile(id, confirmName) {
     confirmName,
     stopFn: async i => engine.stop(i),
     isRunningFn: i => engine.isRunning(i),
+    reapFn: i => reapProfileProcesses(userDataDir(i)),
   });
 }
 const headlessDefault = () => process.env.HEADLESS === '1' || getSetting('defaultHeadless', false);
@@ -639,6 +719,47 @@ function bulkFromTemplate(body, onItem) {
     }
   });
 }
+// One new profile per proxy line, each with its own proxy (found or created in the proxy library). Lines that do not
+// parse, repeat an earlier proxy, or fail validation are reported by line number and create nothing; the rest are created.
+// Errors never echo the line, because it can contain a password.
+function bulkCreateWithProxies(body, onItem) {
+  const lines = cleanProxyLines(body.proxyLines);
+  const defaultType = ['http', 'https', 'socks5'].includes(body.defaultType) ? body.defaultType : 'http';
+  const startAt = body.startAt == null ? 1 : Number(body.startAt);
+  if (!Number.isInteger(startAt) || startAt < 1 || startAt > 99999) throw err(400, 'startAt must be an integer from 1 to 99999');
+  const tags = Array.isArray(body.tags) ? body.tags : typeof body.tags === 'string' ? body.tags.split(',') : [];
+  const folder = String(body.folder ?? '').trim();
+  const seen = new Set();
+  return lines.map((line, index) => {
+    const report = result => { if (onItem) onItem(result); return result; };
+    try {
+      let parsed;
+      try { parsed = parseProxyLine(line, defaultType); }
+      catch (error) { throw Object.assign(err(400, `Line ${index + 1}: ${error.message}`), { code: 'INVALID_PROXY_LINE' }); }
+      const key = proxyDuplicateKey(parsed);
+      if (seen.has(key)) throw Object.assign(err(409, `Line ${index + 1}: same proxy as an earlier line`), { code: 'DUPLICATE_PROXY_LINE' });
+      seen.add(key);
+      const name = formatBulkName(body.namePattern, startAt + index);
+      const proxy = { type: parsed.type, host: parsed.host, port: Number(parsed.port), username: parsed.username, password: parsed.password };
+      let id;
+      if (body.templateId) {
+        id = applyTemplate(body.templateId, {
+          name,
+          insertFn: v => insert(validate(withoutMacLabel({ ...v, tags: [...new Set([...(v.tags || []), ...tags])], ...(folder ? { folder } : {}), proxyId: resolveInlineProxy(proxy) }))),
+          getTemplateSnapshot: row => JSON.parse(row.snapshot_json),
+        });
+      } else {
+        const request = { name, tags, folder, proxy };
+        if (body.protection === 'off') request.advancedSettings = { experimental: presetSettings('off') };
+        if (body.protection === 'strict') request.advancedSettings = { runtime: 'azwah-native', experimental: presetSettings('strict', azwahNativeFeatures()) };
+        id = insert(validate(request));
+      }
+      return report({ index, ok: true, profile: publicP(get(id)) });
+    } catch (error) {
+      return report({ index, ok: false, ...errorBody(error) });
+    }
+  });
+}
 function bulkImport(body, onItem) {
   const items = body.format === 'csv' ? profilesFromCsv(body.csv) : body.format === 'json' || Array.isArray(body.profiles) ? body.profiles : null;
   if (!Array.isArray(items)) throw err(400, 'format must be csv or json');
@@ -685,13 +806,20 @@ function bulkPlan(body) {
     if (!Array.isArray(items) || !items.length || items.length > 100) throw err(400, 'profiles must contain 1 to 100 items');
     return { action, total: items.length };
   }
+  if (action === 'createWithProxies') {
+    if (body.protection === 'strict') {
+      const build = strictAvailability(azwahNativeFeatures());
+      if (!build.available) throw Object.assign(err(400, `Strict protection is not available: this browser build lacks ${build.missing.join(', ')}.`), { code: 'STRICT_BUILD_INCOMPLETE' });
+    }
+    return { action, total: cleanProxyLines(body.proxyLines).length };
+  }
   if (action === 'fromTemplate') {
     const count = Number(body.count);
     if (!body.templateId || typeof body.templateId !== 'string') throw err(400, 'templateId is required');
     if (!Number.isInteger(count) || count < 1 || count > 50) throw err(400, 'count must be an integer from 1 to 50');
     return { action, total: count };
   }
-  throw err(400, 'action must be launch, stop, assign, import, delete, clone, or fromTemplate');
+  throw err(400, 'action must be launch, stop, assign, import, delete, clone, fromTemplate, or createWithProxies');
 }
 function startBulkJob(body, allowOverride) {
   const plan = bulkPlan(body);
@@ -705,6 +833,7 @@ function startBulkJob(body, allowOverride) {
       : plan.action === 'clone' ? bulkCloneSettings(body, onItem)
       : plan.action === 'import' ? bulkImport(body, onItem)
       : plan.action === 'fromTemplate' ? bulkFromTemplate(body, onItem)
+      : plan.action === 'createWithProxies' ? bulkCreateWithProxies(body, onItem)
       : bulkDelete(body, onItem);
   } catch (error) {
     finishJob(jobId, error.message || 'failed');
@@ -739,6 +868,17 @@ function batchHandlers(allowOverride) {
 }
 const startingWebDriver = new Set();
 function mountProfileOps(router, { allowOverride = false, managedSessions = allowOverride } = {}) {
+  // Which protections the installed AZWAH Chromium contains, for the editor's presets.
+  router.get('/protection-features', wrap((req, res) => res.json({ available: azwahNativeAvailable(), features: azwahNativeFeatures() })));
+  // "Whose MAC is this?": find profiles by a full MAC or a fragment of one (4 to 12 hex digits, any separators).
+  router.get('/mac-lookup', wrap((req, res) => {
+    const query = normalizeMacQuery(req.query.mac);
+    const matches = list({ folder: '__all' }).map(p => ({ p, hex: String(p.macLabel || '').replace(/:/g, '').toLowerCase() }))
+      .filter(({ hex }) => (query.full ? hex === query.hex : hex.includes(query.hex)))
+      .slice(0, 20)
+      .map(({ p }) => ({ id: p.id, name: p.name, folder: p.folder, running: engine.isRunning(p.id), mac: p.macLabel, exact: String(p.macLabel).replace(/:/g, '').toLowerCase() === query.hex, device: deviceSummaryFor(p) }));
+    res.json({ query: query.hex, full: query.full, matches, note: 'The MAC is a label saved with each profile. It identifies the profile here, not a network adapter.' });
+  }));
   router.get('/chromium-identity', wrap(async (req, res) => {
     // The Chrome Stable edition runs the Chrome installed on this computer, not a bundled Chromium.
     if (process.env.AZWAH_STABLE_CHROME_EDITION === '1') {
@@ -1579,8 +1719,12 @@ function mountWorkspace(router) {
   router.get('/profile-table', wrap((req, res) => {
     const query = { ...req.query };
     if (!('folder' in req.query)) query.folder = '__all';
-    const result = queryProfiles(list({ folder: query.folder, workspaceId: query.workspaceId }), query);
-    res.json({ ...result, items: result.items.map(publicP) });
+    // PM_PROFILE_TABLE_FULL=1 keeps the original path (every profile built in full, then filtered); used to prove both agree.
+    if (process.env.PM_PROFILE_TABLE_FULL === '1') {
+      const result = queryProfiles(list({ folder: query.folder, workspaceId: query.workspaceId }), query);
+      return res.json({ ...result, items: result.items.map(publicP) });
+    }
+    res.json(profileTablePage(query));
   }));
   router.get('/views', wrap((req, res) => res.json(listViews(req.query.surface || 'profiles'))));
   router.post('/views', wrap((req, res) => res.status(201).json(createView(req.body))));
@@ -1672,7 +1816,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   ui.use('/profiles/:id', (req, res, next) => { try { if (!['GET', 'HEAD'].includes(req.method)) assertProfileOperationAvailable(req.params.id); next(); } catch (e) { next(e); } });
   ui.get('/profiles', (req, res) => res.json(list(req.query).map(publicP)));
   ui.get('/meta', (req, res) => {
-    const all = db.prepare('SELECT id, tags, folder, favorite, workspace_id, last_error FROM profiles WHERE deleted_at IS NULL').all()
+    const all = db.prepare('SELECT id, tags, folder, favorite, workspace_id, last_error, last_launched_at FROM profiles WHERE deleted_at IS NULL').all()
       .filter(canAccessFolderProfile);
     const folderCounts = Object.create(null);
     for (const row of all) folderCounts[row.folder] = (folderCounts[row.folder] || 0) + 1;
@@ -1683,10 +1827,18 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
       favoriteCount: all.filter(r => r.favorite).length,
       folderCounts,
       profileCount: all.length,
+      // For the first-run guide: how many proxies exist and how many profiles have been launched at least once.
+      proxyCount: db.prepare('SELECT COUNT(*) n FROM proxies').get().n,
+      launchedCount: all.filter(r => r.last_launched_at).length,
+      // Interrupted data operations (restores, purges) and backup transfers that wait for a decision. A count only; the
+      // details need the desktop or API token and live in Diagnostics.
+      recoveryPendingCount: (() => { let n = 0; try { n += recoveryDiagnostics().length; } catch { /* unreadable journal: counted by Diagnostics */ } try { n += interruptedBackupTransfers().length; } catch { /* no transfers directory */ } return n; })(),
       trashCount,
       running: engine.runningIds(),
       // Stopped profiles whose last run ended in an error (for the fleet bar).
       errorCount: all.filter(r => r.last_error && !engine.isRunning(r.id)).length,
+      // Profiles whose assigned proxy failed its last test (a stored test result, not a live probe).
+      proxyFailedCount: (() => { const ids = new Set(all.map(r => r.id)); return db.prepare("SELECT p.id FROM profiles p JOIN proxies x ON x.id = p.proxy_id WHERE p.deleted_at IS NULL AND x.last_test_status = 'failed'").all().filter(r => ids.has(r.id)).length; })(),
       features: {
         proxyLibrary: true,
         cookieRobotChromiumOnly: true,
@@ -1859,7 +2011,8 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   ui.get('/diagnostics', (req, res) => res.json(diagnostics()));
   ui.get('/diagnostics/lifecycle-report', (req, res) => res.json(engine.lifecycleReport()));
   ui.get('/browser', wrap(async (req, res) => {
-    const status = browserStatus();
+    // azwahNative: this installation carries AZWAH's own Chromium, so a missing Chrome is not a blocker.
+    const status = { ...browserStatus(), azwahNative: azwahNativeAvailable() };
     if (process.env.AZWAH_STABLE_CHROME_EDITION !== '1') return res.json(status);
     const chrome = await resolveWindowsChromeStable().catch(() => null);
     return res.json({ ...status, installed: !!chrome, path: chrome?.path ?? null, custom: false,
