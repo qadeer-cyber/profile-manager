@@ -419,6 +419,61 @@ function list({ q = '', tag = '', folder, workspaceId } = {}) {
   if (workspaceId) l = l.filter(p => p.workspaceId === workspaceId);
   return l;
 }
+// Filter, sort and page on light rows (only the columns the table query reads), then build the full profile object for
+// the one page that is returned. The query code is queryProfiles(), the same as before, so the result is identical; what
+// changes is that 10,000 profiles are no longer each fully built (settings validated, extensions looked up) per request.
+// The label derived from an id never changes, and hashing it for every profile on every search dominated the request.
+const deviceFieldsCache = new Map();
+const derivedLabels = new Map();
+const derivedLabelOf = id => { let label = derivedLabels.get(id); if (!label) { label = deriveMacLabel(id); derivedLabels.set(id, label); } return label; };
+let lightRowsStatement = null;
+function lightProfiles({ folder, workspaceId }, needDeviceFields) {
+  lightRowsStatement ||= db.prepare(`SELECT p.id, p.name, p.notes, p.tags, p.folder, p.favorite, p.browser_engine, p.workspace_id, p.last_error,
+      p.last_launched_at, p.updated_at, p.created_at, p.proxy_id, p.advanced_settings, x.host AS proxy_host, x.last_test_status AS proxy_last_test
+    FROM profiles p LEFT JOIN proxies x ON x.id = p.proxy_id WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC`);
+  const rows = [];
+  for (const r of lightRowsStatement.all()) {
+    const wid = r.workspace_id || null;
+    try { assertWorkspaceAccess(wid); } catch { continue; }
+    const light = {
+      id: r.id, name: r.name, notes: r.notes, tags: JSON.parse(r.tags), folder: r.folder, favorite: !!r.favorite,
+      browserEngine: r.browser_engine === 'firefox' ? 'firefox' : 'chromium', workspaceId: wid, last_error: r.last_error,
+      last_launched_at: r.last_launched_at, updated_at: r.updated_at, created_at: r.created_at, proxy_id: r.proxy_id, proxyId: r.proxy_id || null,
+      running: engine.isRunning(r.id),
+      proxy: r.proxy_id && r.proxy_host != null ? { host: r.proxy_host, lastTest: { status: r.proxy_last_test ?? null } } : null,
+    };
+    if (needDeviceFields) {
+      // Settings that mention neither key cannot produce a device name or a saved label (invalid settings fall back to defaults,
+      // which have neither). Rows that do mention them are validated in full once and remembered by their exact settings text.
+      let advanced = {};
+      const text = r.advanced_settings;
+      if (text && (text.includes('"deviceName"') || text.includes('"macLabel"'))) {
+        advanced = deviceFieldsCache.get(text);
+        if (!advanced) {
+          let normalized = normalizeAdvancedSettings({});
+          try { normalized = normalizeAdvancedSettings(JSON.parse(text)); } catch { /* defaults, as in row2p */ }
+          advanced = { deviceName: normalized.deviceName, macLabel: normalized.macLabel };
+          if (deviceFieldsCache.size >= 50000) deviceFieldsCache.clear();
+          deviceFieldsCache.set(text, advanced);
+        }
+      }
+      light.advancedSettings = { deviceName: advanced.deviceName };
+      light.macLabel = advanced.macLabel || derivedLabelOf(r.id);
+    }
+    if (folder !== undefined && folder !== '__all' && light.folder !== folder) continue;
+    if (workspaceId && light.workspaceId !== workspaceId) continue;
+    rows.push(light);
+  }
+  return rows;
+}
+function profileTablePage(query) {
+  const needDeviceFields = String(query.q || '').trim() !== '';
+  const result = queryProfiles(lightProfiles({ folder: query.folder, workspaceId: query.workspaceId }, needDeviceFields), query);
+  const ids = result.items.map(item => item.id);
+  const full = new Map();
+  if (ids.length) for (const row of db.prepare(`SELECT * FROM profiles WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)) full.set(row.id, row2p(row));
+  return { ...result, items: ids.map(id => publicP(full.get(id))).filter(Boolean) };
+}
 function cloneMode(body) {
   if (body.mode !== undefined && body.mode !== 'settings' && body.mode !== 'data') throw err(400, 'mode must be "settings" or "data"');
   if ('copyData' in body && typeof body.copyData !== 'boolean') throw err(400, 'copyData must be a boolean');
@@ -1660,8 +1715,12 @@ function mountWorkspace(router) {
   router.get('/profile-table', wrap((req, res) => {
     const query = { ...req.query };
     if (!('folder' in req.query)) query.folder = '__all';
-    const result = queryProfiles(list({ folder: query.folder, workspaceId: query.workspaceId }), query);
-    res.json({ ...result, items: result.items.map(publicP) });
+    // PM_PROFILE_TABLE_FULL=1 keeps the original path (every profile built in full, then filtered); used to prove both agree.
+    if (process.env.PM_PROFILE_TABLE_FULL === '1') {
+      const result = queryProfiles(list({ folder: query.folder, workspaceId: query.workspaceId }), query);
+      return res.json({ ...result, items: result.items.map(publicP) });
+    }
+    res.json(profileTablePage(query));
   }));
   router.get('/views', wrap((req, res) => res.json(listViews(req.query.surface || 'profiles'))));
   router.post('/views', wrap((req, res) => res.status(201).json(createView(req.body))));
