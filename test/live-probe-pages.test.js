@@ -35,6 +35,15 @@ test('worker probe: the page script, the shared probe and the worker script all 
   assert.match(scriptOf(PAGE), /const watchdog = setTimeout/);
 });
 
+test('frame probe: the top page, the frame page and the probe all parse, and no </script> appears inside the page script', () => {
+  const { PAGE, FRAME_PAGE, PROBE } = pageStrings('azwah-frame-windows-live.test.js', ['PAGE', 'FRAME_PAGE', 'PROBE']);
+  assert.equal((PAGE.match(/<\/script>/g) || []).length, 1, 'only the final closing tag: an earlier one would end the page script');
+  assert.doesNotThrow(() => new vm.Script(scriptOf(PAGE), { filename: 'frame-probe-page.js' }));
+  assert.doesNotThrow(() => new vm.Script(scriptOf(FRAME_PAGE), { filename: 'frame-page.js' }));
+  assert.doesNotThrow(() => new vm.Script(PROBE, { filename: 'frame-probe.js' }));
+  assert.match(scriptOf(PAGE), /const watchdog = setTimeout/);
+});
+
 test('the checker really catches the bug it was written for', () => {
   // Source text as it appears in a live test file, inside a template string: one backslash versus two.
   const oneBackslash = String.raw`a.split(/\r?\n/)`;
