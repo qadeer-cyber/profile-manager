@@ -17,6 +17,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Rehearse a release commit that carries no workflow changes
+        run: |
+          set -euo pipefail
+          DEFAULT=$(gh api "repos/$GH_REPO" --jq .default_branch)
+          MAIN=$(gh api "repos/$GH_REPO/commits/$DEFAULT" --jq .sha)
+          SRC_TREE=$(gh api "repos/$GH_REPO/git/commits/$SOURCE_SHA" --jq .tree.sha)
+          WF_TREE=$(gh api "repos/$GH_REPO/contents/.github?ref=$MAIN" --jq '.[] | select(.name=="workflows") | .sha')
+          echo "default=$DEFAULT main=$MAIN source tree=$SRC_TREE workflows tree on $DEFAULT=$WF_TREE"
+          TREE=$(jq -n --arg base "$SRC_TREE" --arg wf "$WF_TREE" '{base_tree: $base, tree: [{path: ".github/workflows", mode: "040000", type: "tree", sha: $wf}]}' \
+            | gh api --method POST "repos/$GH_REPO/git/trees" --input - --jq .sha)
+          echo "new tree $TREE"
+          COMMIT=$(jq -n --arg tree "$TREE" --arg parent "$MAIN" --arg msg "diag release commit" '{message: $msg, tree: $tree, parents: [$parent]}' \
+            | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq .sha)
+          echo "new commit $COMMIT"
+          gh api "repos/$GH_REPO/compare/$SOURCE_SHA...$COMMIT" --jq '{status, files: [.files[].filename]}' | head -c 600; echo
+          TAG="azwah-diag-rel-$GITHUB_RUN_ID"
+          gh api -i --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" > t.txt 2>&1 || true
+          grep -iE '^HTTP|"message"' t.txt | head -3
+          gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1 && echo "removed $TAG" || true
       - name: Probe
         run: |
           set +e
