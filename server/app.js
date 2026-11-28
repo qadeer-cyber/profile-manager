@@ -99,6 +99,7 @@ import { boundedConcurrency, mapPool, profilesFromCsv, cleanProxyLines, formatBu
 import { dashboardStats } from './dashboard.js';
 import { createView, deleteView, listViews, queryProfiles, updateView } from './profile-table.js';
 import { reapProfileProcesses } from './profile-reaper.js';
+import { SAVED_MAC_LABEL_SQL } from './migrations.js';
 import { createProfileFolder, deleteProfileFolder, listProfileFolders, moveProfileFolder } from './profile-folders.js';
 import { cleanupStorage, inspectStorage } from './storage.js';
 import { appendJobItem, createJob, finishJob, getJob, listJobs } from './jobs.js';
@@ -243,13 +244,14 @@ const row2p = r => {
     macLabel: advancedSettings.macLabel || deriveMacLabel(r.id), macLabelMode: advancedSettings.macLabel ? advancedSettings.macLabelMode || 'manual' : 'derived', extensions, tags: JSON.parse(r.tags), proxy, automationEnabled: !!r.automation_enabled, running: engine.isRunning(r.id), ...(secretError && { secretError }), ...(chromeLaunchMode && { chromeLaunchMode }) };
 };
 // Each profile's MAC label must be its own: refuse one that another profile already shows.
-// A profile with no saved label shows one derived from its id, so both kinds are checked. The saved labels are found with a
-// text match in SQL (then confirmed on the parsed value), so creating a profile does not parse every profile's settings.
+// A profile with no saved label shows one derived from its id, so both kinds are checked. Saved labels are found through the
+// index on the saved label (migration 22), so creating a profile does not read every profile's settings.
 let savedLabelHitsStatement = null, unsavedLabelRowsStatement = null;
 function macLabelTaken(label, selfId) {
-  savedLabelHitsStatement ||= db.prepare('SELECT id, advanced_settings FROM profiles WHERE advanced_settings LIKE ?');
-  unsavedLabelRowsStatement ||= db.prepare(`SELECT id FROM profiles WHERE advanced_settings IS NULL OR advanced_settings NOT LIKE '%"macLabel":"_%'`);
-  for (const row of savedLabelHitsStatement.all(`%"macLabel":"${String(label).replace(/[%_\\]/g, '')}"%`)) {
+  // Both queries use the index on the saved label (migration 22).
+  savedLabelHitsStatement ||= db.prepare(`SELECT id, advanced_settings FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) = ?`);
+  unsavedLabelRowsStatement ||= db.prepare(`SELECT id FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) IS NULL UNION ALL SELECT id FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) = ''`);
+  for (const row of savedLabelHitsStatement.all(String(label))) {
     if (row.id === selfId) continue;
     try { if (JSON.parse(row.advanced_settings || '{}').macLabel === label) return true; } catch {}
   }
