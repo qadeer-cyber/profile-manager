@@ -1,0 +1,69 @@
+name: AZWAH beta release for the in-app updater (owner-requested)
+# Owner request 2026-11-28: publish the tested installer so installed AZWAH copies get it through "Update" in the app.
+# Nothing is rebuilt: the installer of the named installer-acceptance run is re-verified (run, commit, hash, provenance)
+# and uploaded as a GitHub PRE-RELEASE tagged azwah-v<version>. The in-app updater (electron/release-updates.js) offers
+# pre-releases only to beta installs (version contains -beta.) and only a version higher than the installed one.
+# Starts only on a push to this branch whose commit message carries [azwah-beta-release].
+on:
+  push:
+    branches: [claude/tender-ptolemy-qh7bh3]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: azwah-branch-beta-release
+env:
+  VERSION: '2.0.0-beta.2'
+  SOURCE_SHA: 221340e67fabf1e86ec3b7f588432c4a2d135617
+  ACCEPTANCE_RUN: 'FILL-IN'
+  EXPECTED_SHA256: 'FILL-IN'
+jobs:
+  release:
+    if: contains(github.event.head_commit.message, '[azwah-beta-release]')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the tested installer run
+        run: |
+          set -euo pipefail
+          [[ "$ACCEPTANCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$ACCEPTANCE_RUN" | jq -e --arg sha "$SOURCE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/azwah-ultimate-stable-chrome.yml" and .conclusion == "success"' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ACCEPTANCE_RUN }}
+          name: azwah-windows-x64-${{ env.SOURCE_SHA }}
+          path: candidate
+      - name: Verify the installer and publish the pre-release
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})-beta\.(0|[1-9][0-9]{0,8})$ ]]
+          cd candidate
+          sed -i 's/\r$//' BUILD-MANIFEST.txt SHA256SUMS.txt
+          grep -Fx "Source: $SOURCE_SHA" BUILD-MANIFEST.txt
+          grep -Fx "Version: $VERSION" BUILD-MANIFEST.txt
+          grep -Fx "$EXPECTED_SHA256  Azwah-Setup-x64.exe" SHA256SUMS.txt
+          [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+          sha256sum --strict --check SHA256SUMS.txt
+          [[ "$(sha256sum Azwah-Setup-x64.exe | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
+          TAG="azwah-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists. Review its assets before retrying."; exit 1; fi
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" >/dev/null
+          cat > notes.md <<'NOTES'
+          AZWAH 2.0.0-beta.2 (pre-release, owner-requested).
+
+          - AZWAH Chromium 159.0.8153.0 is the default browser for new profiles; fingerprint protections (canvas, hardware and graphics identity, audio, media devices, WebRTC address, workers, frames, battery, speech voices) are opt-in per profile; new profiles start with the Standard preset.
+          - Fixes: Trash "Delete forever" now opens the name confirmation, and a delete closes leftover browser processes of the profile first; much faster profile list on large fleets; unique MAC label on restored copies.
+          - Database schema version 22 (an index). An older AZWAH will not open data that this version has migrated.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+
+          Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$TAG" --verify-tag --prerelease --title "AZWAH $VERSION" \
+            --notes-file notes.md Azwah-Setup-x64.exe SHA256SUMS.txt BUILD-MANIFEST.txt
+          gh release view "$TAG" --json url,isPrerelease,assets --jq '{url, isPrerelease, assets: [.assets[] | {name, size, digest}]}'
