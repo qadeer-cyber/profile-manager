@@ -54,18 +54,45 @@ jobs:
           [[ "$(sha256sum Azwah-Setup-x64.exe | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
           TAG="azwah-v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists. Review its assets before retrying."; exit 1; fi
-          # The release call creates the tag itself, at the tested commit (creating the tag as a separate ref was refused with 403).
+          # The workflow token cannot tag a commit whose history changes workflow files relative to the default branch (GitHub answers
+          # 403 and accepts only a token with the workflows permission, which GITHUB_TOKEN cannot have; diagnosed in run 46200313308).
+          # The tag therefore points at a release commit: the tested commit's files, with .github/workflows exactly as on the default
+          # branch, parented on the default branch. Every other file is checked below to be identical to the tested commit.
+          DEFAULT=$(gh api "repos/$GH_REPO" --jq .default_branch)
+          MAIN=$(gh api "repos/$GH_REPO/commits/$DEFAULT" --jq .sha)
+          SRC_TREE=$(gh api "repos/$GH_REPO/git/commits/$SOURCE_SHA" --jq .tree.sha)
+          WF_TREE=$(gh api "repos/$GH_REPO/contents/.github?ref=$MAIN" --jq '.[] | select(.name == "workflows") | .sha')
+          [[ "$WF_TREE" =~ ^[0-9a-f]{40}$ ]]
+          TREE=$(jq -n --arg base "$SRC_TREE" --arg wf "$WF_TREE" \
+            '{base_tree: $base, tree: [{path: ".github/workflows", mode: "040000", type: "tree", sha: $wf}]}' \
+            | gh api --method POST "repos/$GH_REPO/git/trees" --input - --jq .sha)
+          outside_workflows() {
+            gh api "repos/$GH_REPO/git/trees/$1?recursive=1" | jq -c 'if .truncated then error("tree listing truncated") else . end
+              | [.tree[] | select(.type == "blob") | select(.path | startswith(".github/workflows/") | not) | [.path, .mode, .sha]] | sort'
+          }
+          [[ "$(outside_workflows "$SRC_TREE")" == "$(outside_workflows "$TREE")" ]]
+          [[ "$(gh api "repos/$GH_REPO/git/trees/$TREE?recursive=1" --jq '.tree[] | select(.path == ".github/workflows") | .sha')" == "$WF_TREE" ]]
+          echo "release commit tree $TREE: every file outside .github/workflows equals $SOURCE_SHA; workflows equal $DEFAULT ($MAIN)"
+          RELEASE_MESSAGE="AZWAH $VERSION release commit
+
+          Files of tested commit $SOURCE_SHA (installer acceptance run $ACCEPTANCE_RUN, installer SHA-256 $EXPECTED_SHA256).
+          .github/workflows is as on $DEFAULT, because the workflow token cannot tag a commit that changes workflow files."
+          REL=$(jq -n --arg tree "$TREE" --arg parent "$MAIN" --arg msg "$RELEASE_MESSAGE" \
+            '{message: $msg, tree: $tree, parents: [$parent]}' | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq .sha)
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
+          echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
           AZWAH 2.0.0-beta.2 (pre-release, owner-requested).
 
           - AZWAH Chromium 159.0.8153.0 is the default browser for new profiles; fingerprint protections (canvas, hardware and graphics identity, audio, media devices, WebRTC address, workers, frames, battery, speech voices) are opt-in per profile; new profiles start with the Standard preset.
           - Fixes: Trash "Delete forever" now opens the name confirmation, and a delete closes leftover browser processes of the profile first; much faster profile list on large fleets; unique MAC label on restored copies.
           - Database schema version 22 (an index). An older AZWAH will not open data that this version has migrated.
+          - Source: the files of commit 55012acc1962b7eae0f8d95a7cb746602ac22288 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "$TAG" --target "$SOURCE_SHA" --prerelease --title "AZWAH $VERSION" \
+          gh release create "$TAG" --verify-tag --prerelease --title "AZWAH $VERSION" \
             --notes-file notes.md Azwah-Setup-x64.exe SHA256SUMS.txt BUILD-MANIFEST.txt
           gh release view "$TAG" --json url,isPrerelease,assets --jq '{url, isPrerelease, assets: [.assets[] | {name, size, digest}]}'
