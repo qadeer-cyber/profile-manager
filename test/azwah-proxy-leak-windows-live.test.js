@@ -21,18 +21,19 @@ const PAGE = `<!doctype html><title>azwah proxy leak probe</title><script>
 (async () => {
   const q = new URLSearchParams(location.search);
   const report = body => fetch('http://127.0.0.1:' + q.get('report') + '/report', { method: 'POST', mode: 'no-cors', body: JSON.stringify(body) });
-  const attempt = async (label, run) => { try { await Promise.race([run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000))]); return { label, outcome: 'loaded' }; } catch (e) { return { label, outcome: 'failed', error: String(e && e.message || e) }; } };
+  const attempt = async (label, run) => { try { await Promise.race([run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]); return { label, outcome: 'loaded' }; } catch (e) { return { label, outcome: 'failed', error: String(e && e.message || e) }; } };
   const result = { site: location.hostname };
-  const watchdog = setTimeout(() => { result.watchdog = true; report(result); }, 80000);
+  const watchdog = setTimeout(() => { result.watchdog = true; report(result).catch(() => {}); }, 100000);
   result.before = await attempt('before', () => fetch('/ping?step=before', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('status ' + r.status); }));
   await report({ stage: 'before', before: result.before });
-  // The harness kills the proxy now; wait for its signal.
-  for (let i = 0; i < 120; i++) { const s = await fetch('http://127.0.0.1:' + q.get('report') + '/state', { cache: 'no-store' }).then(r => r.json()).catch(() => ({})); if (s.killed) break; await new Promise(r => setTimeout(r, 500)); }
+  // The harness kills the proxy shortly after the first report and brings it back 20 s later (this page can only report through the
+  // proxy: the profile sends loopback requests through it too). The attempts below run while the proxy is gone.
+  await new Promise(r => setTimeout(r, 3000));
   result.afterFetch = await attempt('afterFetch', () => fetch('http://${NAME}:' + location.port + '/ping?step=after-fetch', { cache: 'no-store', mode: 'no-cors' }));
   result.afterImage = await attempt('afterImage', () => new Promise((res, rej) => { const i = new Image(); i.onload = res; i.onerror = () => rej(new Error('image error')); i.src = 'http://${NAME}:' + location.port + '/ping?step=after-image&t=' + Date.now(); }));
   result.afterSocket = await attempt('afterSocket', () => new Promise((res, rej) => { const w = new WebSocket('ws://${NAME}:' + location.port + '/socket'); w.onopen = () => { w.close(); res(); }; w.onerror = () => rej(new Error('socket error')); w.onclose = () => rej(new Error('socket closed')); }));
   clearTimeout(watchdog);
-  await report({ stage: 'done', ...result });
+  for (let i = 0; i < 120; i++) { try { await report({ stage: 'done', ...result }); break; } catch { await new Promise(r => setTimeout(r, 1000)); } }
 })();
 </script>`;
 
@@ -47,12 +48,20 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
   const username = randomUUID(), password = randomUUID();
   const proxySeen = [];            // what the proxy was asked to connect to: { host, kind }
   let proxyKilled = false;
-  const proxy = PROTOCOL === 'socks5'
-    ? socks5Fixture(username, password, () => {}, (host, kind) => proxySeen.push({ host, kind }))
-    : new Server({ host: '127.0.0.1', port: 0, prepareRequestFunction: request => {
+  const makeProxy = port => PROTOCOL === 'socks5'
+    ? socks5Fixture(username, password, () => {}, (host, kind) => proxySeen.push({ host, kind }), port)
+    : new Server({ host: '127.0.0.1', port, prepareRequestFunction: request => {
       proxySeen.push({ host: request.hostname, kind: /^[\d.]+$/.test(request.hostname) ? 'ipv4' : 'domain' });
       return { requestAuthentication: !(request.username === username && request.password === password) };
     } });
+  let proxy = makeProxy(0);
+  const revive = async port => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const next = makeProxy(port);
+      try { await next.listen(); proxy = next; return; } catch { await new Promise(r => setTimeout(r, 500)); }
+    }
+    throw new Error('could not bring the proxy back on port ' + port);
+  };
   const originHits = [];
   let report = null, firstReport = null, killNow = null;
   const origin = http.createServer((req, res) => {
@@ -61,7 +70,6 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
       req.on('end', () => { const body = JSON.parse(b); if (body.stage === 'before') { firstReport = body; killNow?.(); } else report = body; res.end('ok'); });
       return;
     }
-    if (req.url === '/state') { res.setHeader('Content-Type', 'application/json'); res.setHeader('Access-Control-Allow-Origin', '*'); return res.end(JSON.stringify({ killed: proxyKilled })); }
     originHits.push({ url: req.url, host: req.headers.host, proxyKilled });
     res.setHeader('Content-Type', req.url.startsWith('/p') ? 'text/html' : 'text/plain');
     res.end(req.url.startsWith('/p') ? PAGE : 'ok');
@@ -87,9 +95,13 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
     const created = await api('POST', '/profiles', { name: 'AZWAH leak', advancedSettings: { runtime: 'azwah-native' },
       proxy: { type: PROTOCOL, host: '127.0.0.1', port: proxy.port, username, password } }, 201);
     profileId = created.id;
-    killNow = () => setTimeout(() => { proxyKilled = true; proxy.close(true); }, 200);
+    const proxyPort = proxy.port;
+    killNow = () => setTimeout(async () => {
+      proxyKilled = true; await proxy.close(true);
+      setTimeout(() => { revive(proxyPort).then(() => { proxyKilled = false; }).catch(e => console.log('# revive failed: ' + e.message)); }, 20_000);
+    }, 200);
     await api('POST', `/profiles/${profileId}/launch`, { url: `http://${NAME}:${originPort}/p?report=${originPort}` }, 200);
-    const deadline = Date.now() + 150_000;
+    const deadline = Date.now() + 240_000;
     while (!report && Date.now() < deadline) await new Promise(r => setTimeout(r, 1000));
     await api('POST', `/profiles/${profileId}/stop`, null, 200).catch(() => {});
     console.log('# proxy saw ' + JSON.stringify([...new Map(proxySeen.map(s => [s.host + s.kind, s])).values()].filter(s => s.host.includes('azwah-leak') || /^[\d.]+$/.test(s.host)).slice(0, 12)));

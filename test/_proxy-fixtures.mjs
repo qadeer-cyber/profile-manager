@@ -2,7 +2,7 @@
 import net from 'node:net';
 
 // Minimal authenticated SOCKS5 (RFC 1928/1929) fixture: CONNECT to any domain or IPv4 address.
-export function socks5Fixture(username, password, onAuth, onConnect = () => {}) {
+export function socks5Fixture(username, password, onAuth, onConnect = () => {}, fixedPort = 0) {
   const sockets = new Set();
   const server = net.createServer(socket => {
     sockets.add(socket);
@@ -50,7 +50,7 @@ export function socks5Fixture(username, password, onAuth, onConnect = () => {}) 
   });
   return {
     get port() { return server.address()?.port; },
-    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); }),
+    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(fixedPort, '127.0.0.1', resolve); }),
     close: () => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }),
   };
 }
