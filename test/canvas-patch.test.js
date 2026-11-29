@@ -171,6 +171,17 @@ test('native identity: media counts are stable per profile, valid, and passed wi
   assert.match(launcher, /--azwah-webrtc-public-ip=\$\{location\.ip\}/);
 });
 
+test('canvas noise sets a keyed low bit instead of flipping it, so reading a protected image again cannot undo or change it', () => {
+  const c = fs.readFileSync(new URL('../native-chromium/canvas-noise.patch', import.meta.url), 'utf8');
+  assert.doesNotMatch(c, /\^ 1u/, 'a flip (XOR) cancels itself when the protection is applied twice');
+  assert.match(c, /keyed_bit/);
+  assert.match(c, /\(bytes\[channel\] & 0xfeu\) \| keyed_bit/);
+  // The same rule in JavaScript: applying it twice equals applying it once, which a flip does not satisfy.
+  const keyed = (v, bit) => (v & 0xfe) | bit;
+  for (let v = 0; v < 256; v++) for (const bit of [0, 1]) assert.equal(keyed(keyed(v, bit), bit), keyed(v, bit));
+  assert.notEqual((5 ^ 1) ^ 1, 5 ^ 1);
+});
+
 test('battery-speech patch: three files, additions only, switch-gated, launcher passes the switches only with the build feature', async () => {
   const b = fs.readFileSync(new URL('../native-chromium/battery-speech.patch', import.meta.url), 'utf8');
   assert.doesNotMatch(b, /\r/);

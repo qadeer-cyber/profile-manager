@@ -62,7 +62,7 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
    if (image_bitmap) {
      auto* options = ImageEncodeOptions::Create();
      options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
-@@ -2303,4 +2322,107 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
+@@ -2303,4 +2322,114 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
    }
  }
  
@@ -136,7 +136,14 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
 +        continue;
 +      }
 +      const size_t channel = offset + static_cast<size_t>((hash >> 8) % 3u);
-+      const uint8_t changed = bytes[channel] ^ 1u;
++      // The low bit is SET to a keyed value, not flipped: applying the
++      // protection twice must give the same pixels. A flip cancels itself when
++      // a script reads an already protected image again (toDataURL, decode,
++      // draw, getImageData), which restores the true pixels and makes the two
++      // read paths disagree.
++      const uint8_t keyed_bit = static_cast<uint8_t>((hash >> 16) & 1u);
++      const uint8_t changed =
++          static_cast<uint8_t>((bytes[channel] & 0xfeu) | keyed_bit);
 +      if (!premultiplied || changed <= bytes[offset + 3]) {
 +        bytes[channel] = changed;
 +      }
