@@ -44,6 +44,14 @@ test('frame probe: the top page, the frame page and the probe all parse, and no 
   assert.match(scriptOf(PAGE), /const watchdog = setTimeout/);
 });
 
+test('proxy leak probe: the page script parses and keeps its watchdog', () => {
+  const { PAGE } = pageStrings('azwah-proxy-leak-windows-live.test.js', ['PAGE']);
+  assert.equal((PAGE.match(/<\/script>/g) || []).length, 1);
+  assert.doesNotThrow(() => new vm.Script(scriptOf(PAGE), { filename: 'proxy-leak-probe-page.js' }));
+  assert.match(scriptOf(PAGE), /const watchdog = setTimeout/);
+  assert.ok(scriptOf(PAGE).includes('azwah-leak-test.test'), 'the host name that resolves only through the hosts entry is used for every request');
+});
+
 test('the checker really catches the bug it was written for', () => {
   // Source text as it appears in a live test file, inside a template string: one backslash versus two.
   const oneBackslash = String.raw`a.split(/\r?\n/)`;

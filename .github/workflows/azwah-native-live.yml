@@ -109,6 +109,19 @@ jobs:
           $env:AZWAH_NATIVE_CYCLES = '10'
           node --test --test-force-exit test/azwah-native-windows-live.test.js
           exit $LASTEXITCODE
+      - name: Proxy leak checks (host names reach the proxy; nothing goes direct once the proxy is gone)
+        if: env.STRESS == '0'
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-leak.log'
+        run: |
+          # A name that resolves locally (so a direct connection would work and be seen), but only the proxy should ever be asked for it.
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 azwah-leak-test.test"
+          node --test --test-force-exit test/azwah-proxy-leak-windows-live.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PM_TEST_SOCKS5 = '1'
+          node --test --test-force-exit test/azwah-proxy-leak-windows-live.test.js
+          exit $LASTEXITCODE
       - name: Canvas protection and hardware/graphics identity observed in the browser
         if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
         shell: pwsh
@@ -144,7 +157,7 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          foreach ($name in 'azwah-chrome.log', 'azwah-chrome-fp.log', 'azwah-chrome-workers.log', 'azwah-chrome-frames.log') {
+          foreach ($name in 'azwah-chrome.log', 'azwah-chrome-fp.log', 'azwah-chrome-workers.log', 'azwah-chrome-frames.log', 'azwah-chrome-leak.log') {
             $log = Join-Path $env:RUNNER_TEMP $name
             if (Test-Path $log) { Write-Output "CHROME_LOG $name bytes=$((Get-Item $log).Length)"; Get-Content $log -Tail 80 } else { Write-Output "CHROME_LOG $name none written" }
           }
