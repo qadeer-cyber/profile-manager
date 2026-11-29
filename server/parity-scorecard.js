@@ -1,7 +1,7 @@
 // Evidence-backed local product parity (not Multilogin SaaS scope).
 export const SCORECARD = Object.freeze([
   { id: 'profiles', area: 'Profile management', status: 'VERIFIED', evidence: 'test/m7-browser.test.js, SQLite profiles CRUD' },
-  { id: 'proxy', area: 'Proxy library + SOCKS auth relay', status: 'VERIFIED', evidence: 'test/proxy-library.e2e.js, encrypted creds' },
+  { id: 'proxy', area: 'Proxy library + SOCKS auth relay', status: 'VERIFIED', evidence: 'test/proxy-library.e2e.js, encrypted creds; Windows CI run 46291299352 (AZWAH Chromium, HTTP and SOCKS5): the proxy receives host names (no local DNS) and no request reaches the origin while the proxy is down (kill switch); scheduled re-tests of used proxies (test/proxy-health-api.test.js)' },
   { id: 'browser_config', area: 'Browser regional + advanced settings', status: 'VERIFIED', evidence: 'test/m3, test/m6 launch tests' },
   { id: 'fingerprint_controls', area: 'Fingerprint privacy controls (stock)', status: 'PARTIAL', evidence: 'FINGERPRINT_PARITY_MATRIX.md — stock-Chromium rows; masked rows are in the AZWAH Chromium table of that file' },
   { id: 'fingerprint_diagnostics', area: 'Fingerprint diagnostics + consistency', status: 'VERIFIED', evidence: 'test/fingerprint-browser.test.js, test/fingerprint-gaps-browser.test.js' },

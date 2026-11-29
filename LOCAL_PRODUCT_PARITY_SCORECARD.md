@@ -9,7 +9,7 @@ This measures **this local desktop app**, not Multilogin cloud/SaaS. Masked/nois
 | Area | Status | Evidence |
 |------|--------|----------|
 | Profile management | VERIFIED | test/m7-browser.test.js, SQLite profiles CRUD |
-| Proxy library + SOCKS auth relay | VERIFIED | test/proxy-library.e2e.js, encrypted creds |
+| Proxy library + SOCKS auth relay | VERIFIED | test/proxy-library.e2e.js, encrypted creds; Windows CI run 46291299352 (AZWAH Chromium, HTTP and SOCKS5): the proxy receives host names (no local DNS) and no request reaches the origin while the proxy is down (kill switch); scheduled re-tests of used proxies (test/proxy-health-api.test.js) |
 | Browser regional + advanced settings | VERIFIED | test/m3, test/m6 launch tests |
 | Fingerprint privacy controls (stock) | PARTIAL | FINGERPRINT_PARITY_MATRIX.md — stock-Chromium rows; masked rows are in the AZWAH Chromium table of that file |
 | Fingerprint diagnostics + consistency | VERIFIED | test/fingerprint-browser.test.js, test/fingerprint-gaps-browser.test.js |
