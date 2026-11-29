@@ -147,6 +147,14 @@ jobs:
         run: |
           node --test --test-force-exit test/azwah-frame-windows-live.test.js
           exit $LASTEXITCODE
+      - name: Detector checks (native-ness, self-consistency, HTTP versus JavaScript, cross-property sense)
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-lies.log'
+        run: |
+          node --test --test-force-exit test/azwah-lies-windows-live.test.js
+          exit $LASTEXITCODE
       - name: Strict protection launch rules (needs a build with every protection)
         if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1' && env.AZWAH_NATIVE_CHROMIUM_AUDIO_SCREEN == '1' && env.AZWAH_NATIVE_CHROMIUM_GPU_FONTS == '1' && env.AZWAH_NATIVE_CHROMIUM_RECTS_UA == '1' && env.AZWAH_NATIVE_CHROMIUM_MEDIA_WEBRTC == '1')
         shell: pwsh
@@ -157,7 +165,7 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          foreach ($name in 'azwah-chrome.log', 'azwah-chrome-fp.log', 'azwah-chrome-workers.log', 'azwah-chrome-frames.log', 'azwah-chrome-leak.log') {
+          foreach ($name in 'azwah-chrome.log', 'azwah-chrome-fp.log', 'azwah-chrome-workers.log', 'azwah-chrome-frames.log', 'azwah-chrome-leak.log', 'azwah-chrome-lies.log') {
             $log = Join-Path $env:RUNNER_TEMP $name
             if (Test-Path $log) { Write-Output "CHROME_LOG $name bytes=$((Get-Item $log).Length)"; Get-Content $log -Tail 80 } else { Write-Output "CHROME_LOG $name none written" }
           }

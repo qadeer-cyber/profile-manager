@@ -52,6 +52,13 @@ test('proxy leak probe: the page script parses and keeps its watchdog', () => {
   assert.ok(scriptOf(PAGE).includes('azwah-leak-test.test'), 'the host name that resolves only through the hosts entry is used for every request');
 });
 
+test('lies probe: the page script parses and its native-code regex survives the template string', () => {
+  const { PAGE } = pageStrings('azwah-lies-windows-live.test.js', ['PAGE']);
+  assert.equal((PAGE.match(/<\/script>/g) || []).length, 1);
+  assert.doesNotThrow(() => new vm.Script(scriptOf(PAGE), { filename: 'lies-probe-page.js' }));
+  assert.ok(scriptOf(PAGE).includes('/\\{\\s*\\[native code\\]\\s*\\}\\s*$/'), 'the regex keeps its backslashes');
+});
+
 test('the checker really catches the bug it was written for', () => {
   // Source text as it appears in a live test file, inside a template string: one backslash versus two.
   const oneBackslash = String.raw`a.split(/\r?\n/)`;
