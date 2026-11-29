@@ -20,7 +20,9 @@ const NAME = 'azwah-leak-test.test';
 const PAGE = `<!doctype html><title>azwah proxy leak probe</title><script>
 (async () => {
   const q = new URLSearchParams(location.search);
-  const report = body => fetch('http://127.0.0.1:' + q.get('report') + '/report', { method: 'POST', mode: 'no-cors', body: JSON.stringify(body) });
+  // The profile sends even loopback requests through its proxy, and a dead upstream makes the local relay answer 502, which
+  // is a normal HTTP response to the page: delivery only counts when the origin answers "ok".
+  const report = body => fetch('http://127.0.0.1:' + q.get('report') + '/report', { method: 'POST', body: JSON.stringify(body) }).then(async r => { if (!r.ok || (await r.text()) !== 'ok') throw new Error('not delivered'); });
   const attempt = async (label, run) => { try { await Promise.race([run(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]); return { label, outcome: 'loaded' }; } catch (e) { return { label, outcome: 'failed', error: String(e && e.message || e) }; } };
   const result = { site: location.hostname };
   const watchdog = setTimeout(() => { result.watchdog = true; report(result).catch(() => {}); }, 100000);
@@ -29,7 +31,7 @@ const PAGE = `<!doctype html><title>azwah proxy leak probe</title><script>
   // The harness kills the proxy shortly after the first report and brings it back 20 s later (this page can only report through the
   // proxy: the profile sends loopback requests through it too). The attempts below run while the proxy is gone.
   await new Promise(r => setTimeout(r, 3000));
-  result.afterFetch = await attempt('afterFetch', () => fetch('http://${NAME}:' + location.port + '/ping?step=after-fetch', { cache: 'no-store', mode: 'no-cors' }));
+  result.afterFetch = await attempt('afterFetch', () => fetch('/ping?step=after-fetch', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('status ' + r.status); }));
   result.afterImage = await attempt('afterImage', () => new Promise((res, rej) => { const i = new Image(); i.onload = res; i.onerror = () => rej(new Error('image error')); i.src = 'http://${NAME}:' + location.port + '/ping?step=after-image&t=' + Date.now(); }));
   result.afterSocket = await attempt('afterSocket', () => new Promise((res, rej) => { const w = new WebSocket('ws://${NAME}:' + location.port + '/socket'); w.onopen = () => { w.close(); res(); }; w.onerror = () => rej(new Error('socket error')); w.onclose = () => rej(new Error('socket closed')); }));
   clearTimeout(watchdog);
@@ -67,7 +69,7 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
   const origin = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/report') {
       let b = ''; req.on('data', c => { b += c; });
-      req.on('end', () => { const body = JSON.parse(b); if (body.stage === 'before') { firstReport = body; killNow?.(); } else report = body; res.end('ok'); });
+      req.on('end', () => { const body = JSON.parse(b); if (body.stage === 'before') { firstReport = body; killNow?.(); } else report = body; res.setHeader('Access-Control-Allow-Origin', '*'); res.end('ok'); });
       return;
     }
     originHits.push({ url: req.url, host: req.headers.host, proxyKilled });
