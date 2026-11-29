@@ -56,9 +56,9 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
     } });
   let proxy = makeProxy(0);
   const revive = async port => {
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
       const next = makeProxy(port);
-      try { await next.listen(); proxy = next; return; } catch { await new Promise(r => setTimeout(r, 500)); }
+      try { await next.listen(); proxy = next; return; } catch (e) { if (attempt === 39) console.log('# last listen error: ' + e.message); await new Promise(r => setTimeout(r, 500)); }
     }
     throw new Error('could not bring the proxy back on port ' + port);
   };
@@ -96,9 +96,11 @@ test('AZWAH Chromium (' + PROTOCOL + ' proxy): the proxy receives host names, an
       proxy: { type: PROTOCOL, host: '127.0.0.1', port: proxy.port, username, password } }, 201);
     profileId = created.id;
     const proxyPort = proxy.port;
-    killNow = () => setTimeout(async () => {
-      proxyKilled = true; await proxy.close(true);
-      setTimeout(() => { revive(proxyPort).then(() => { proxyKilled = false; }).catch(e => console.log('# revive failed: ' + e.message)); }, 20_000);
+    killNow = () => setTimeout(() => {
+      proxyKilled = true;
+      console.log('# proxy killed');
+      Promise.resolve(proxy.close(true)).catch(() => {});      // not awaited: closing waits for open connections
+      setTimeout(() => { revive(proxyPort).then(() => { proxyKilled = false; console.log('# proxy back'); }).catch(e => console.log('# revive failed: ' + e.message)); }, 20_000);
     }, 200);
     await api('POST', `/profiles/${profileId}/launch`, { url: `http://${NAME}:${originPort}/p?report=${originPort}` }, 200);
     const deadline = Date.now() + 240_000;
