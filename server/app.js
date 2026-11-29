@@ -67,6 +67,7 @@ import {
   createTemplateFromProfile, listTemplates, applyTemplate, deleteTemplate, resumeIncompletePurges,
 } from './profile-lifecycle.js';
 import { startProcessSnapshotSampler } from './process-snapshot.js';
+import { startProxyHealthSampler, HEALTH_INTERVALS } from './proxy-health.js';
 import { DEFAULT_BROWSER_SETTINGS, validateBrowserSettings } from './browser-settings.js';
 import { normalizeAdvancedSettings, validateAdvancedSettings } from './advanced-settings.js';
 import { buildUserAgent } from './advanced-launch.js';
@@ -188,6 +189,7 @@ const SETTINGS_DEFAULTS = {
   maxConcurrentLaunches: 2,
   launchReservationSeconds: 120,
   automationDriversOptIn: false,
+  proxyHealthIntervalMinutes: 0,
 };
 
 // Re-encrypt stored proxy secrets with the preferred backend (plaintext/AES -> safeStorage, etc.)
@@ -1992,6 +1994,11 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
       setSetting('launchReservationSeconds', n);
     }
     if ('automationDriversOptIn' in b) setSetting('automationDriversOptIn', !!b.automationDriversOptIn);
+    if ('proxyHealthIntervalMinutes' in b) {
+      const n = Number(b.proxyHealthIntervalMinutes);
+      if (!HEALTH_INTERVALS.includes(n)) throw err(400, `proxyHealthIntervalMinutes must be one of ${HEALTH_INTERVALS.join(', ')} (0 is off)`);
+      setSetting('proxyHealthIntervalMinutes', n);
+    }
     res.json(Object.fromEntries(Object.entries(SETTINGS_DEFAULTS).map(([k, d]) => [k, getSetting(k, d)])));
   }));
   ui.use('/recovery', (req, res, next) => {
@@ -2139,6 +2146,12 @@ export async function startServer({ port = Number(process.env.PORT || 3000), hos
   setStrictPrefixes(true); // all stored secrets are now prefixed; reject anything unprefixed from here on
   engine.startHealthMonitor();
   const stopSampler = startProcessSnapshotSampler(Number(process.env.PM_PROCESS_SAMPLE_MS || 4000));
+  const stopProxyHealth = startProxyHealthSampler({
+    getIntervalMinutes: () => Number(getSetting('proxyHealthIntervalMinutes', 0)) || 0,
+    listCandidates: () => db.prepare('SELECT x.id, x.last_tested_at FROM proxies x WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.proxy_id = x.id AND p.deleted_at IS NULL)').all(),
+    test: id => testLibraryProxy(id),
+    tickMs: Number(process.env.PM_PROXY_HEALTH_TICK_MS || 60_000),
+  });
   const app = createApp(appOpts);
   const server = await new Promise((res, rej) => { const s = app.listen(port, host, () => res(s)).on('error', rej); });
   const onBrowserEvent = event => {
@@ -2153,6 +2166,7 @@ export async function startServer({ port = Number(process.env.PORT || 3000), hos
     close: async () => {
       actionSync.shutdown();
       stopSampler?.();
+      stopProxyHealth?.();
       try { await engine.shutdown(); } finally { engine.events.off('event', onBrowserEvent); }
       const closed = new Promise(r => server.close(() => r()));
       server.closeAllConnections?.(); // includes open SSE streams, which would otherwise keep close() pending
