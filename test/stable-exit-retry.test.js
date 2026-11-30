@@ -9,7 +9,7 @@ const expected = { ip: '8.8.8.8', timezone: 'UTC', latitude: 0, longitude: 0, ac
 function fakeContext(responses) {
   let gotos = 0;
   const page = {
-    goto: async () => { const r = responses[gotos++]; if (r instanceof Error) throw r; return r; },
+    goto: async href => { const r = responses[gotos++]; if (r instanceof Error) throw r; return r && { ...r, url: () => href }; },
     evaluate: async (fn, dates) => dates ? { timezone: 'UTC', offsets: dates.map(() => 0) } : null,
     close: async () => {},
   };
@@ -23,11 +23,11 @@ test('one transient failure of the exit-IP request is retried', async () => {
   assert.equal(f.gotos(), 2);
 });
 
-test('a non-OK response is retried once, then fails', async () => {
+test('a non-OK response is retried on each exit-IP service, then fails', async () => {
   const bad = { ok: () => false, url: () => 'https://api64.ipify.org/?format=json', json: async () => ({}) };
-  const f = fakeContext([bad, bad]);
+  const f = fakeContext([bad, bad, bad]);
   await assert.rejects(verifyStableBrowserLocation(f.context, expected, { verifyCoordinates: false, retryDelayMs: 1 }), e => e.code === 'PROXY_BROWSER_IDENTITY_FAILED');
-  assert.equal(f.gotos(), 2);
+  assert.equal(f.gotos(), 3);
 });
 
 test('a wrong exit IP fails at once, without a retry', async () => {

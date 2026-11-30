@@ -62,7 +62,7 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
    if (image_bitmap) {
      auto* options = ImageEncodeOptions::Create();
      options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
-@@ -2303,4 +2322,114 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
+@@ -2303,4 +2322,118 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
    }
  }
  
@@ -125,7 +125,11 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
 +    for (int x = 0; x < pixmap.width(); ++x) {
 +      const size_t offset = static_cast<size_t>(y) * row_bytes +
 +                            static_cast<size_t>(x) * 4u;
-+      if (bytes[offset + 3] == 0) {
++      // Only fully opaque pixels: a partly transparent pixel does not survive
++      // the premultiply round trip of toDataURL, decode, draw, getImageData,
++      // so changing it would make the two read paths disagree (a detector
++      // check; stock Chromium agrees).
++      if (bytes[offset + 3] != 255) {
 +        continue;
 +      }
 +      const uint64_t position =
