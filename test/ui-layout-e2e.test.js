@@ -29,9 +29,11 @@ test('UI layout e2e', { skip, timeout: 600000 }, async () => {
   for (const [name, proxy] of [['Alpha', 0], ['Beta with a rather long profile name to test truncation', 1], ['Gamma', 1]])
     await fetch(url + '/api/v1/profiles', { method: 'POST', headers: H, body: JSON.stringify({ name, ...(proxy ? { proxy: { type: 'socks5', host: '200.203.12.9', port: 1080, username: 'u', password: 'p' } } : {}) }) });
   await fetch(url + '/api/v1/proxies', { method: 'POST', headers: H, body: JSON.stringify({ name: 'Proxy A', type: 'http', host: '10.0.0.1', port: 8080 }) });
-  const browser = await chromium.launch();
   const failures = [];
+  let browser = null;
   try {
+    const exe = process.env.PM_CHROMIUM || ['/opt/pw-browsers/chromium'].find(f => fs.existsSync(f));
+    browser = await chromium.launch(exe ? { executablePath: exe } : {});
     for (const theme of ['dark', 'light']) for (const [w, h] of SIZES) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: theme });
       const page = await ctx.newPage();
@@ -56,6 +58,6 @@ test('UI layout e2e', { skip, timeout: 600000 }, async () => {
       for (const e of errors) failures.push(`${theme} ${w}x${h} ${e}`);
       await ctx.close();
     }
-  } finally { await browser.close(); srv.kill(); }
+  } finally { if (browser) await browser.close(); srv.kill(); }
   assert.deepEqual(failures, []);
 });
