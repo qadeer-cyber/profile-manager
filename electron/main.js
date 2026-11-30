@@ -12,6 +12,7 @@ import { durableShutdown } from '../server/shutdown.js';
 import { classifyLaunch, writeSmokeRejection } from './smoke-gate.js';
 
 import { downloadUpdate } from './update-download.js';
+import { launchUpdateHelper } from './update-install.js';
 import { createUpdateChecker } from './release-updates.js';
 import { loopbackUpdateTransport } from './update-test-transport.js';
 
@@ -142,6 +143,13 @@ ipcMain.handle('pm:copy-device-code', async event => {
 });
 ipcMain.handle('pm:app-info', () => ({ product: productName, edition: isUltimateEdition ? 'Ultimate' : isOwnerEdition ? 'Owner / Personal' : 'Office', version: app.getVersion(), userData, packaged: app.isPackaged, bundledBrowsers: hasBundled, logFile }));
 
+// Hands a verified installer to the detached helper (electron/update-install.js) and quits AZWAH; the helper installs it silently over
+// this installation once this process has exited. Installer CI smoke passes relaunch:false so the updated app is not started twice.
+function startUpdateInstall({ file, sha256, size, relaunch = true }) {
+  const helperPid = launchUpdateHelper({ file, sha256, size, relaunch, installDir: path.dirname(process.execPath), log: path.join(userData, 'update-install.log') });
+  app.quit();
+  return { started: true, helperPid };
+}
 app.on('child-process-gone', (e, d) => logErr('child-process-gone', d)); // GPU/utility crashes (profile browsers are not Electron children)
 if (app.isPackaged && process.platform === 'win32' && packageMetadata.azwahChromiumRuntime === 'stable-chrome') {
   const version = app.getVersion();
@@ -180,6 +188,18 @@ if (app.isPackaged && process.platform === 'win32' && packageMetadata.azwahChrom
     } finally {
       controller = null;
     }
+  });
+  // One click: asks once in a native dialog, then quits AZWAH and installs the verified installer silently (see startUpdateInstall).
+  ipcMain.handle('pm:update-install', async event => {
+    authorizeUpdateRequest(event);
+    if (!verifiedFile || transfer?.status !== 'verified' || quitStarted) return { started: false, reason: 'not-ready' };
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', title: 'Install AZWAH update', message: `Install version ${transfer.version} and restart AZWAH?`,
+      detail: 'AZWAH will close (running profiles are stopped), the update installs without further prompts and AZWAH starts again. Your profiles and data are kept; a copy of the database is saved before it is upgraded. The installer is unsigned, so Windows may show a trust prompt.',
+      buttons: ['Cancel', 'Install and restart'], defaultId: 0, cancelId: 0,
+    });
+    if (response !== 1 || !verifiedFile || transfer?.status !== 'verified') return { started: false, reason: 'cancelled' };
+    return startUpdateInstall({ file: verifiedFile, sha256: transfer.sha256, size: transfer.size });
   });
   ipcMain.handle('pm:update-cancel', event => { authorizeUpdateRequest(event); controller?.abort(); });
   ipcMain.handle('pm:update-reveal', async event => {
@@ -350,6 +370,8 @@ async function runUpdateSmoke() {
       try {
         const file = await downloadUpdate(state.latest, { fetchAsset: updateSmoke.transport });
         result.download = { status: 'verified', file, sha256: state.latest.sha256 };
+        // Installer CI: exercise the real one-click path (no dialog) after the result file is written below.
+        if (process.env.PM_SMOKE_UPDATE_INSTALL === '1') result.installRequest = { file, sha256: state.latest.sha256, size: state.latest.size };
       } catch (error) {
         result.download = { status: 'failed', error: error.message };
       }
@@ -357,8 +379,14 @@ async function runUpdateSmoke() {
   } catch (error) {
     result.error = error.message;
   }
+  const installRequest = result.installRequest;
+  delete result.installRequest;
+  if (installRequest) {
+    try { result.install = startUpdateInstall({ ...installRequest, relaunch: false }); }
+    catch (error) { result.install = { started: false, error: error.message }; }
+  }
   fs.writeFileSync(process.env.PM_SMOKE_RESULT, JSON.stringify(result, null, 2));
-  app.quit();
+  if (!installRequest) app.quit();
 }
 
 async function runSmoke() {

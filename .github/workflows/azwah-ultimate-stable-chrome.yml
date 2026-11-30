@@ -330,9 +330,24 @@ jobs:
           if ($update.download.status -ne 'verified' -or $update.latest.sha256 -ne $bHash) { throw 'Beta B download was not verified.' }
           $downloaded = $update.download.file
           if ((Get-FileHash -LiteralPath $downloaded).Hash.ToLowerInvariant() -ne $bHash) { throw 'Downloaded installer differs from Beta B.' }
-          # 4. Run the downloaded, verified installer over Beta A, then launch Beta B.
-          $upgrade = Start-Process -FilePath $downloaded -ArgumentList @('/S', "/D=$dir") -Wait -PassThru
-          if ($upgrade.ExitCode -ne 0) { throw 'Upgrade with the downloaded installer failed.' }
+          # 4. One click: Beta A's own in-app update path (the same code the Install and restart button runs, without the dialog)
+          #    downloads and verifies Beta B, quits, and its detached helper installs Beta B silently over the same folder.
+          $oneFeed = StartFeed 'one-click'
+          try {
+            $oneClick = RunApp 'update-install' @{ PM_SMOKE_UPDATE = '1'; PM_SMOKE_UPDATE_INSTALL = '1'; PM_SMOKE_UPDATE_ORIGIN = $oneFeed.info.origin }
+          } finally { Stop-Process -Id $oneFeed.proc.Id -Force -ErrorAction SilentlyContinue }
+          Need $oneClick @('install.started', 'download.status')
+          if (!$oneClick.install.started -or $oneClick.download.status -ne 'verified') { throw ('One-click install did not start: ' + ($oneClick | ConvertTo-Json -Depth 5)) }
+          $t0 = Get-Date; $sawInstaller = $false; $deadline = $t0.AddMinutes(8)
+          while ((Get-Date) -lt $deadline) {
+            $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -like '*\azwah-update-*\Azwah-Setup-x64.exe' } catch { $false } })
+            if ($running.Count) { $sawInstaller = $true } elseif ($sawInstaller) { break }
+            elseif (((Get-Date) - $t0).TotalSeconds -gt 120) { throw 'The update helper never started the installer.' }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 5
+          $helperLog = Join-Path $env:PM_USER_DATA 'update-install.log'
+          if (Test-Path $helperLog) { Write-Host (Get-Content -Raw $helperLog) }
           $smokeB = RunApp 'update-beta-b'
           Need $smokeB @('chromeStable', 'version')
           if (!$smokeB.chromeStable -or $smokeB.version -ne '2.0.0-beta.3') { throw "Beta B did not start as 2.0.0-beta.3: $($smokeB.version)" }

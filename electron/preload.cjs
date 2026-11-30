@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('pm', {
   downloadUpdate: () => ipcRenderer.invoke('pm:update-download'),
   cancelUpdate: () => ipcRenderer.invoke('pm:update-cancel'),
   revealUpdate: () => ipcRenderer.invoke('pm:update-reveal'),
+  installUpdate: () => ipcRenderer.invoke('pm:update-install'),
   updateStatus: () => ipcRenderer.invoke('pm:update-status'),
   checkUpdate: () => ipcRenderer.invoke('pm:update-check'),
   openUpdateRelease: () => ipcRenderer.invoke('pm:update-open'),
