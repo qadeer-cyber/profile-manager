@@ -167,3 +167,18 @@
 @container hero (max-width: 760px){
   .hero-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Nothing in the sidebar is squeezed or drawn over its neighbour; the sidebar scrolls instead */
+.app.shell .side>*{flex-shrink:0}
+/* Summary cards: long captions shorten instead of leaving the card */
+.app.shell .stat-card{overflow:hidden}
+.app.shell .stat-spark{min-width:0;max-width:100%}
+.app.shell .stat-spark .spark{width:min(150px,100%)}
+.app.shell .stat-caption{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app.shell .stat-text{min-width:0}
+.app.shell .stat-text strong,.app.shell .stat-text span{overflow:hidden;text-overflow:ellipsis}
+
+/* The title block never runs into the mountain: it keeps to the dark left part of the banner and wraps instead */
+.app.shell .hero-text{max-width:min(54cqw,660px)}
+.app.shell .hero-text{position:relative;z-index:0}
+.app.shell .hero-text::before{content:"";position:absolute;z-index:-1;inset:-14px -48px -10px -34px;border-radius:20px;background:linear-gradient(90deg,rgba(6,18,70,.94) 0%,rgba(6,18,70,.86) 72%,rgba(6,18,70,0) 100%);pointer-events:none}
