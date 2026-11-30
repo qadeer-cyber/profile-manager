@@ -182,6 +182,30 @@ test('canvas noise sets a keyed low bit instead of flipping it, so reading a pro
   assert.notEqual((5 ^ 1) ^ 1, 5 ^ 1);
 });
 
+test('ClientRects factor always moves a measured value by more than one float step, for every seed', () => {
+  const patch = fs.readFileSync(new URL('../native-chromium/rects-webgl-ua.patch', import.meta.url), 'utf8');
+  assert.equal((patch.match(/const double magnitude = 2e-7 \+ static_cast<double>\(\(hash >> 8\) % 1000u\) \* 1e-9;/g) || []).length, 3, 'all three copies');
+  assert.doesNotMatch(patch, /hash % 2000u/, 'the old factor (about 6% of seeds left rects unchanged after float rounding, run 46438478834)');
+  // The same arithmetic as the C++ (64-bit FNV-1a over the seed text, then the factor), on measured values like the live probe's.
+  const factorFor = secret => {
+    let hash = 1469598103934665603n;
+    for (const byte of Buffer.from(secret)) hash = ((hash ^ BigInt(byte)) * 1099511628211n) & 0xffffffffffffffffn;
+    const magnitude = 2e-7 + Number((hash >> 8n) % 1000n) * 1e-9;
+    return (hash & 1n) ? 1 + magnitude : 1 - magnitude;
+  };
+  const values = [13.296875, 7.6875, 101.09375, 33.296875, 0.015625, 1024, 1919.5, 3.140625];
+  const oldFactorUnchanged = secret => { let hash = 1469598103934665603n; for (const byte of Buffer.from(secret)) hash = ((hash ^ BigInt(byte)) * 1099511628211n) & 0xffffffffffffffffn; return 1 + (Number(hash % 2000n) - 999.5) * 1e-9; };
+  let oldLeft = 0;
+  for (let i = 0; i < 4000; i++) {
+    const secret = 'seed-' + i + '-' + (i * 7919).toString(16);
+    for (const v of values) {
+      assert.notEqual(Math.fround(v * factorFor(secret)), v, `seed ${secret} leaves ${v} unchanged`);
+      if (Math.fround(v * oldFactorUnchanged(secret)) === v) oldLeft++;
+    }
+  }
+  assert.ok(oldLeft > 0, 'the old formula really did leave values unchanged for some seeds (this is what the test guards against)');
+});
+
 test('battery-speech patch: three files, additions only, switch-gated, launcher passes the switches only with the build feature', async () => {
   const b = fs.readFileSync(new URL('../native-chromium/battery-speech.patch', import.meta.url), 'utf8');
   assert.doesNotMatch(b, /\r/);
