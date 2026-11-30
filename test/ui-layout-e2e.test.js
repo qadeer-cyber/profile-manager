@@ -61,3 +61,33 @@ test('UI layout e2e', { skip, timeout: 600000 }, async () => {
   } finally { if (browser) await browser.close(); srv.kill(); }
   assert.deepEqual(failures, []);
 });
+
+test('Settings: update panel offers one-click install once the installer is verified', { skip, timeout: 120000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pm-ui-upd-'));
+  const srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PM_DATA_DIR: dir, PM_API_TOKEN: TOKEN, PORT: '0' } });
+  let out = '';
+  const url = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('server did not start')), 30000); srv.stdout.on('data', d => { out += d; const m = out.match(/on (http:\/\/[^\s]+)/); if (m) { clearTimeout(t); res(m[1]); } }); });
+  let browser = null;
+  try {
+    const exe = process.env.PM_CHROMIUM || ['/opt/pw-browsers/chromium'].find(f => fs.existsSync(f));
+    browser = await chromium.launch(exe ? { executablePath: exe } : {});
+    const page = await browser.newPage({ viewport: { width: 1266, height: 730 } });
+    await page.addInitScript(() => {
+      window.__installs = 0;
+      const base = { status: 'available', version: '2.0.0-beta.2', channel: 'beta', checkedAt: Date.now(), latest: { version: '2.0.0-beta.3', publishedAt: new Date().toISOString(), size: 90 * 1048576, notes: 'Fixes' } };
+      window.pm = { desktop: true, appInfo: () => Promise.resolve({ edition: 'Ultimate' }),
+        updateStatus: () => Promise.resolve({ ...base, transfer: { status: 'verified', version: '2.0.0-beta.3', size: base.latest.size, received: base.latest.size, sha256: 'a'.repeat(64) } }),
+        installUpdate: () => { window.__installs++; return Promise.resolve({ started: true }); } };
+    });
+    await page.goto(url + '/');
+    await page.waitForSelector('[data-nav=settings]');
+    await page.locator('[data-nav=settings]').first().click();
+    const button = page.getByRole('button', { name: 'Install and restart' });
+    await button.waitFor({ timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: 'Download update' }).count(), 0);
+    const problems = await page.evaluate(layoutProbe);
+    assert.deepEqual(problems, []);
+    await button.click();
+    assert.equal(await page.evaluate(() => window.__installs), 1);
+  } finally { if (browser) await browser.close(); srv.kill(); }
+});
