@@ -26,8 +26,15 @@ export function LicenseAdminPage() {
     }
     catch (error) { toast(error.message, 'error'); }
   };
+  const reference = form.reference.trim(), name = form.name.trim(), device = form.device.trim();
+  const deviceOk = /^AZD1-[a-f0-9]{64}$/.test(device);
+  const employeeProblem = !reference ? 'Enter the employee reference.' : !name ? 'Enter the employee name.' : !device ? 'Paste the employee’s device code.'
+    : !deviceOk ? 'That is not a device code. It starts with AZD1- and has 64 more characters; the employee copies it from Edition → Copy Device Code.' : '';
+  const savedEmployee = list?.employees?.find(item => item.reference === reference);
+  const daysOk = /^\d+$/.test(form.days.trim()) && Number(form.days) >= 1 && Number(form.days) <= 3650;
+  const issueProblem = !reference ? 'Enter or choose an employee reference.' : !savedEmployee ? 'Save this employee first; a license is issued for a saved employee.' : !daysOk ? 'Validity must be 1 to 3650 days.' : '';
   if (!status) return <p className="muted" aria-busy="true">Loading license administration…</p>;
-  return <div className="settings-layout" data-shot="license-admin">
+  return <div className="license-admin-page" data-shot="license-admin">
     <div>
       <header className="page-head"><h1>License administration</h1></header>
       <p className="muted">Browser profiles stay available while this vault is locked. The signing key remains in the encrypted vault and is not shown here.</p>
@@ -47,13 +54,19 @@ export function LicenseAdminPage() {
         <div className="row"><button onClick={() => run('/api/admin/lock', {}, 'Vault locked')}>Lock</button>
           <button onClick={() => run('/api/admin/backup', {}, 'Backup saved')}>Save encrypted backup</button></div>
         <h3 className="h3">Employee</h3>
+        {list.employees?.length > 0 && <label>Saved employees
+          <select value="" onChange={event => { const found = list.employees.find(item => item.reference === event.target.value); if (found) setForm(current => ({...current, reference: found.reference, name: found.name, device: found.device || current.device})); }}>
+            <option value="">Choose to fill the fields…</option>
+            {list.employees.map(item => <option key={item.reference} value={item.reference}>{item.reference} · {item.name}</option>)}
+          </select></label>}
         <label>Employee reference<input value={form.reference} onChange={set('reference')} /></label>
         <label>Name<input value={form.name} onChange={set('name')} /></label>
-        <label>Device code<input value={form.device} onChange={set('device')} spellCheck="false" /></label>
-        <button onClick={() => run('/api/admin/employee', {reference: form.reference, name: form.name, device: form.device}, 'Employee saved')}>Save employee</button>
-        <label>Validity in days<input value={form.days} onChange={set('days')} inputMode="numeric" /></label>
-        <div className="row"><button className="primary" onClick={() => run('/api/admin/issue', {reference: form.reference, days: Number(form.days)}, 'License issued')}>Issue license</button>
-          <button onClick={() => { const previous = list.records.find(item => item.label === form.reference && !item.replacedBy); if (!previous) return toast('No active license for that employee', 'error'); run('/api/admin/issue', {reference: form.reference, days: Number(form.days), licenseId: previous.id}, 'License reissued'); }}>Reissue</button></div>
+        <label>Device code<input value={form.device} onChange={set('device')} spellCheck="false" placeholder="AZD1-…" aria-invalid={!!device && !deviceOk} aria-describedby="employee-hint" /></label>
+        <button onClick={() => run('/api/admin/employee', {reference, name, device}, 'Employee saved')} disabled={!!employeeProblem}>Save employee</button>
+        <p id="employee-hint" className={'field-hint' + (employeeProblem && device ? ' bad' : '')} role="status">{employeeProblem || (savedEmployee ? 'Saved. Saving again updates this employee.' : 'Ready to save.')}</p>
+        <label>Validity in days<input value={form.days} onChange={set('days')} inputMode="numeric" aria-invalid={!daysOk} /></label>
+        <div className="row"><button className="primary" onClick={() => run('/api/admin/issue', {reference, days: Number(form.days)}, 'License issued')} disabled={!!issueProblem}>Issue license</button>
+          <button disabled={!!issueProblem} onClick={() => { const previous = list.records.find(item => item.label === reference && !item.replacedBy); if (!previous) return toast('No active license for that employee', 'error'); run('/api/admin/issue', {reference, days: Number(form.days), licenseId: previous.id}, 'License reissued'); }}>Reissue</button></div>
         {token && <label>License token<textarea readOnly value={token} rows="4" spellCheck="false" /></label>}
         <h3 className="h3">Office installer</h3>
         <label>Installer version<input value={form.version} onChange={set('version')} /></label>

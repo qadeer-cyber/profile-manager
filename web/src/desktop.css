@@ -132,3 +132,11 @@
 .update-notes { white-space:pre-wrap; overflow-wrap:anywhere; }
 .update-checksum { overflow-wrap:anywhere; }
 @media (max-width: 1050px) { .top-destinations { display:none; } }
+
+/* License administration: a plain single column (it used to sit in the Settings two-column grid and was squeezed into the 180 px nav column). */
+.license-admin-page { max-width: 880px; display: block; }
+.license-admin-page .panel { max-width: none; }
+.field-hint { margin: 6px 0 12px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.field-hint.bad { color: var(--bad); }
+.license-admin-page :is(button:disabled) { cursor: not-allowed; opacity: .55; }
+.license-admin-page input[aria-invalid="true"] { border-color: var(--bad); }
