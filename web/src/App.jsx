@@ -16,6 +16,7 @@ import { DashboardPage } from './pages/DashboardPage.jsx';
 import { MonitoringPage } from './pages/MonitoringPage.jsx';
 import { LicenseAdminPage } from '@azwah-admin';
 import { Icon } from './components/Icon.jsx';
+import { Crown, ProfilesHero } from './components/Premium.jsx';
 import { useTheme } from './hooks/useTheme.js';
 import { crashSummary, refreshesNow } from './lib.js';
 import { shortcutAllowed } from './lib/shortcuts.js';
@@ -56,6 +57,10 @@ export function App() {
   const [page, setPage] = useState('profiles');
   const [backupRequest, setBackupRequest] = useState(0);
   const [edition, setEdition] = useState(null);
+  const [settingsEntry, setSettingsEntry] = useState('');
+  const [productEdition, setProductEdition] = useState('');
+  useEffect(() => { window.pm?.appInfo?.().then(info => setProductEdition(info?.edition || '')).catch(() => {}); }, []);
+  const [activity, setActivity] = useState([]);
   const [scope, setScope] = useState('all');
   const [folderQuery, setFolderQuery] = useState('');
   const [folderDialog, setFolderDialog] = useState(null);
@@ -121,6 +126,14 @@ export function App() {
     const missing = () => setBrowserMissing(true); addEventListener('pm:chromium-missing', missing);
     return () => { clearInterval(t); off(); removeEventListener('pm:chromium-missing', missing); };
   }, [reloadMeta, toast]);
+  // Real samples for the summary card: how many profiles were running at each tick of this session.
+  const runningNow = meta.running.length;
+  useEffect(() => {
+    const push = () => setActivity(list => [...list.slice(-29), runningNow]);
+    push();
+    const timer = setInterval(push, 10000);
+    return () => clearInterval(timer);
+  }, [runningNow]);
   const named = meta.folders.filter(Boolean).filter(name => name.toLowerCase().includes(folderQuery.trim().toLowerCase()));
   const count = folder => meta.folderCounts?.[folder] ?? '';
   const showProfiles = (folderName, nextScope = 'all') => { setScope(nextScope); openFolder(folderName); };
@@ -128,14 +141,18 @@ export function App() {
     {folderDialog && <ProfileFolderDialog from={folderDialog.from} onClose={() => setFolderDialog(null)}
       onSaved={path => { setFolderDialog(null); showProfiles(path); reloadMeta(); }} />}
     <header className="topbar">
-      <div className="brand"><span className="logo"><img src="/azwah.svg" alt="" width="22" height="22" /></span><span>AZWAH</span></div>
+      <div className="brand"><span className="logo"><img src="/azwah.svg" alt="" width="30" height="30" /></span>
+        <span className="brand-text"><span className="brand-name">AZWAH <Crown size={20} /></span><span className="brand-sub">Ultimate Browser Manager</span></span></div>
       <button type="button" className={'top-live' + (meta.running.length ? ' on' : '')} onClick={() => showProfiles('__all', 'running')}
         aria-label={`${meta.running.length} running ${meta.running.length === 1 ? 'profile' : 'profiles'}. Show running profiles`}>
         <span className="live-dot" aria-hidden="true" />{meta.running.length ? `${meta.running.length} running` : 'Nothing running'}
       </button>
-      <button className="top-updates" type="button" onClick={openUpdates}>Updates{update?.status === 'available' && <span className="update-dot" aria-label="New version available" />}</button>
       <div className="top-meta">
-        <span className="edition-pill">{edition?.edition === 'owner-personal' ? 'Owner' : edition?.active ? 'Office' : edition?.enforced ? 'Office · not activated' : 'Local'}</span>
+        {productEdition && <span className="top-edition"><Crown size={18} />{productEdition.replace(/ \/ Personal$/, '')} Edition</span>}
+        <div className="top-chips">
+          <button className="top-updates" type="button" onClick={openUpdates}><Icon name="cloud" size={17} />Updates{update?.status === 'available' && <span className="update-dot" aria-label="New version available" />}</button>
+          <span className="edition-pill"><Icon name="grid" size={16} />{edition?.edition === 'owner-personal' ? 'Owner' : edition?.active ? 'Office' : edition?.enforced ? 'Office · not activated' : 'Local'}</span>
+        </div>
         <div className="seg sm" role="radiogroup" aria-label="Theme">{[['light', 'Light theme', 'sun'], ['system', 'System theme', 'diagnostics'], ['dark', 'Dark theme', 'moon']].map(([k, label, ic]) =>
           <button key={k} role="radio" aria-checked={theme === k} aria-label={label} title={label} className={theme === k ? 'sel' : ''} onClick={() => setTheme(k)}>{k === 'system' ? 'Auto' : <Icon name={ic} />}</button>)}</div>
       </div>
@@ -144,13 +161,13 @@ export function App() {
       <aside className="side" aria-label="Navigation sidebar">
         <div className="side-section">Workspace</div>
       <nav className="side-primary" aria-label="Workspace tools">
-        {NAV.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} aria-current={page === k ? 'page' : undefined} title={label} onClick={() => { setPage(k); if (k === 'profiles') { setScope('all'); setFolder('__all'); } }}>
+        {NAV.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k && !(k === 'settings' && settingsEntry === 'backup') ? ' sel' : '')} aria-current={page === k ? 'page' : undefined} title={label} onClick={() => { setSettingsEntry(''); setPage(k); if (k === 'profiles') { setScope('all'); setFolder('__all'); } }}>
           <Icon name={k === 'cookie-robot' ? 'bolt' : k} /><span>{label}</span>
         </button>)}
       </nav>
         <div className="side-section">Manage</div>
         <button data-nav="trash" className={'nav' + (page === 'trash' ? ' sel' : '')} onClick={() => setPage('trash')}><Icon name="trash" />Trash <span className="count">{meta.trashCount ?? 0}</span></button>
-        <button data-nav="backup" className={'nav' + (page === 'settings' ? ' sel' : '')} onClick={() => { setPage('settings'); setBackupRequest(value => value + 1); }}><Icon name="download" />Backup</button>
+        <button data-nav="backup" className={'nav' + (page === 'settings' && settingsEntry === 'backup' ? ' sel' : '')} onClick={() => { setSettingsEntry('backup'); setPage('settings'); setBackupRequest(value => value + 1); }}><Icon name="download" />Backup</button>
         {MORE.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} onClick={() => setPage(k)}><Icon name={k} />{label}</button>)}
         <details className="profile-scopes">
           <summary>Profile collections</summary>
@@ -175,11 +192,8 @@ export function App() {
         </div>
       </aside>
       <main className="content" data-shot={page}>
-        {page === 'profiles' && <div className="profile-heading">
-          <div><h1>Profiles</h1><p>Manage isolated browser sessions and their network settings.</p></div>
-          <FleetBar total={meta.profileCount ?? 0} running={meta.running.length} errors={meta.errorCount ?? 0} proxyFailed={meta.proxyFailedCount ?? 0}
-            onShow={nextScope => showProfiles('__all', nextScope)} />
-        </div>}
+        {page === 'profiles' && <ProfilesHero total={meta.profileCount ?? 0} running={meta.running.length} errors={meta.errorCount ?? 0} proxyFailed={meta.proxyFailedCount ?? 0}
+          activity={activity} onShow={nextScope => nextScope === 'all' ? showProfiles('__all', 'all') : showProfiles('__all', nextScope)} />}
         {update?.status === 'available' && update.latest.version !== remindedVersion && <div className="notice" role="status">
           AZWAH update {update.latest.version} is available.{' '}
           <button onClick={openUpdates}>View update</button>{' '}

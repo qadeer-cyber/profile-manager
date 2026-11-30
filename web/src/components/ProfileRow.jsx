@@ -1,4 +1,5 @@
 import React from 'react';
+import { EngineMark } from './Premium.jsx';
 import { Icon } from './Icon.jsx';
 import { RowActionsMenu } from './RowActionsMenu.jsx';
 import { crashSummary } from '../lib.js';
@@ -53,7 +54,7 @@ export function ProfileRow({ p, st, columns, selected, busy, onToggle, on }) {
       {cdp && <span className="row-badge cdp" title={`Automation endpoint: ${cdp.endpoint}`}>CDP <span className="mono">{cdp.text}</span></span>}
       {tabs && <span className="row-badge" title={tabs.title}>{tabs.text}</span>}
     </div></td>}
-    {show('engine') && <td className="col-engine" title={engine.full}><span className="engine-line"><span className="engine-name">{engine.short}</span>{engine.qualifier && <span className="qual">{engine.qualifier}</span>}</span></td>}
+    {show('engine') && <td className="col-engine" title={engine.full}><span className="engine-line"><EngineMark name={engine.short} /><span className="engine-name">{engine.short}</span>{engine.qualifier && <span className="qual">{engine.qualifier}</span>}</span></td>}
     {show('storage') && <td className="col-storage" title="Stored in the local data folder"><Icon name="storage" size={14} /><span>Local</span></td>}
     {show('folder') && <td className="col-folder">{p.folder ? <button className="link" title={p.folder} onClick={on.folder}>{p.folder}</button> : <span className="muted">None</span>}</td>}
     {show('proxy') && <td className="col-proxy">{proxy.direct ? <span className="muted">Direct</span> : <span className="proxy-cell" title={proxy.title + (p.lastProxyLocation ? '\n' + proxyEvidenceSummary(p.lastProxyLocation) : '')}>
