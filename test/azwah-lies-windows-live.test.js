@@ -63,6 +63,9 @@ const PAGE = `<!doctype html><title>azwah lies probe</title><script>
   const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url1; });
   const back = document.createElement('canvas'); back.width = 220; back.height = 60; const bg = back.getContext('2d'); bg.drawImage(img, 0, 0);
   const pxFromUrl = await digest(Array.from(bg.getImageData(0, 0, 220, 60).data).join(','));
+  { const d1 = a.g.getImageData(0, 0, 220, 60).data, d2 = bg.getImageData(0, 0, 220, 60).data; const diffs = []; let count = 0;
+    for (let i = 0; i < d1.length; i += 4) { if (d1[i] !== d2[i] || d1[i + 1] !== d2[i + 1] || d1[i + 2] !== d2[i + 2] || d1[i + 3] !== d2[i + 3]) { count++; if (diffs.length < 6) diffs.push({ x: (i / 4) % 220, y: Math.floor(i / 4 / 220), a: [d1[i], d1[i + 1], d1[i + 2], d1[i + 3]], b: [d2[i], d2[i + 1], d2[i + 2], d2[i + 3]] }); } }
+    result.canvasDiff = { count, diffs }; }
   result.canvas = { sameImageDataTwice: px1 === px2, sameDataUrlTwice: url1 === url2, freshCanvasSameDataUrl: url1 === urlFresh, imageDataEqualsDecodedDataUrl: px1 === pxFromUrl };
   try {
     const gl = document.createElement('canvas').getContext('webgl', { preserveDrawingBuffer: true });
