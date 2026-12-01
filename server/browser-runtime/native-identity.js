@@ -34,20 +34,43 @@ export const WINDOWS_BASE_FONTS = Object.freeze(['arial', 'arial black', 'bahnsc
 export const WINDOWS_OPTIONAL_FONTS = Object.freeze(['agency fb', 'algerian', 'book antiqua', 'bookman old style', 'bodoni mt',
   'broadway', 'calibri light', 'castellar', 'century', 'century gothic', 'garamond', 'gill sans mt', 'harrington',
   'lucida bright', 'lucida handwriting', 'monotype corsiva', 'onyx', 'papyrus', 'perpetua', 'rockwell', 'stencil', 'tw cen mt']);
+// Typical desktop and laptop counts of microphones, cameras and speakers/headphones.
+const MEDIA_COUNTS = Object.freeze(['1,1,1', '1,1,2', '2,1,1', '1,0,1', '2,1,2', '1,1,3'].map(String));
 const GPU_FAMILY = { NVIDIA: ['nvidia', 'turing'], Intel: ['intel', 'gen-12lp'], AMD: ['amd', 'gcn-5'] };
 
-export function nativeIdentityFor(profileId) {
-  const digest = createHash('sha256').update('azwah-native-identity\n' + String(profileId)).digest();
+// `epoch` is the profile's "fingerprint generation" (0 until the user asks for a new one). Generation 0 keeps the values
+// profiles already have; a higher generation gives the profile a different, equally stable fingerprint.
+const generation = epoch => (Number.isInteger(epoch) && epoch > 0 ? '\n' + epoch : '');
+
+// Persistent per-profile noise seeds for canvas, ClientRects and audio. They are fixed for a profile (and generation), so a
+// returning visitor sees the same fingerprint on every launch, as a real browser would; the browser still combines each
+// seed with the site, so values differ between sites. Derived, never stored.
+export function noiseSeedsFor(profileId, epoch = 0) {
+  const seed = name => createHash('sha256').update(`azwah-noise-${name}\n${profileId}${generation(epoch)}`).digest('hex').slice(0, 32);
+  return { canvas: seed('canvas'), rects: seed('rects'), audio: seed('audio'), media: seed('media') };
+}
+
+export function nativeIdentityFor(profileId, epoch = 0) {
+  const digest = createHash('sha256').update('azwah-native-identity\n' + String(profileId) + generation(epoch)).digest();
   const [webglVendor, webglRenderer] = WINDOWS_GPUS[digest[0] % WINDOWS_GPUS.length];
   const family = /\((NVIDIA|Intel|AMD)\)/.exec(webglVendor)[1];
   const optional = WINDOWS_OPTIONAL_FONTS.filter((_, i) => digest[4 + (i % 24)] & (1 << (i % 8)));
   return { hardwareConcurrency: CORES[digest[1] % CORES.length], deviceMemory: MEMORY[digest[2] % MEMORY.length], webglVendor, webglRenderer,
     screen: SCREENS[digest[3] % SCREENS.length], webgpuVendor: GPU_FAMILY[family][0], webgpuArchitecture: GPU_FAMILY[family][1],
-    fonts: [...WINDOWS_BASE_FONTS, ...optional], platformVersion: PLATFORM_VERSIONS[digest[28] % PLATFORM_VERSIONS.length] };
+    fonts: [...WINDOWS_BASE_FONTS, ...optional], platformVersion: PLATFORM_VERSIONS[digest[28] % PLATFORM_VERSIONS.length],
+    mediaDevices: MEDIA_COUNTS[digest[29] % MEDIA_COUNTS.length] };
 }
 
-export function nativeIdentityArgs(identity, { screen = false, gpuFonts = false, clientHints = false } = {}) {
+// Voices a standard Windows English (US) installation offers: the three Microsoft voices, and Google's network voices.
+// Voices are only ever hidden, never invented; a profile whose computer has none of these keeps its own list.
+export const STANDARD_SPEECH_VOICES = Object.freeze(['Microsoft David', 'Microsoft Zira', 'Microsoft Mark', 'Google']);
+
+export function nativeIdentityArgs(identity, { screen = false, gpuFonts = false, clientHints = false, media = false, mediaSeed = '', batterySpeech = false } = {}) {
   return [
+    // A plugged-in desktop (no battery information of this computer) and the standard speech voice list.
+    ...(batterySpeech ? ['--azwah-battery=desktop', `--azwah-speech-voices=${STANDARD_SPEECH_VOICES.join(',')}`] : []),
+    // Media device counts (microphones,cameras,speakers) and the seed of the identifiers of devices that are listed but absent.
+    ...(media ? [`--azwah-media-devices=${identity.mediaDevices}`, `--azwah-media-seed=${mediaSeed}`] : []),
     ...(clientHints ? [`--azwah-ua-platform-version=${identity.platformVersion}`, '--azwah-ua-chrome-brand'] : []),
     ...(gpuFonts ? [`--azwah-font-allowlist=${identity.fonts.join(',')}`, `--azwah-webgpu-vendor=${identity.webgpuVendor}`,
       `--azwah-webgpu-architecture=${identity.webgpuArchitecture}`] : []),

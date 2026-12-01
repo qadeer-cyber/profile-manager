@@ -110,7 +110,7 @@ export function restoreFromTrash(id) {
   return { id, restored: true };
 }
 
-export async function purgeFromTrash(id, { confirmName, stopFn, isRunningFn, rmSyncImpl, fault } = {}) {
+export async function purgeFromTrash(id, { confirmName, stopFn, isRunningFn, reapFn, rmSyncImpl, fault } = {}) {
   if (trashLocks.has(id)) throw fail(409, 'Trash operation in progress', 'TRASH_BUSY');
   trashLocks.add(id);
   try {
@@ -119,6 +119,8 @@ export async function purgeFromTrash(id, { confirmName, stopFn, isRunningFn, rmS
     if (String(confirmName || '') !== row.name) throw fail(400, 'confirmName must match the profile name exactly', 'CONFIRM_NAME_MISMATCH');
     if (typeof stopFn === 'function') await stopFn(id);
     if (isRunningFn?.(id)) throw fail(409, 'Cannot purge a running profile', 'PROFILE_STILL_RUNNING');
+    // Processes this app does not track (left over from a crash or an earlier session) would keep the folder locked.
+    if (typeof reapFn === 'function') { try { await reapFn(id); } catch { /* the delete reports a locked folder itself */ } }
     return runRecoverablePurge(id, { remove: rmSyncImpl, fault });
   } finally {
     trashLocks.delete(id);

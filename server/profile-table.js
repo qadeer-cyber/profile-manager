@@ -27,19 +27,23 @@ export function queryProfiles(rows, query = {}) {
   const pageSize = Math.min(100, Math.max(1, Number(query.pageSize || 50) || 50));
   const page = Math.max(1, Number(query.page || 1) || 1);
   if (!SORTS.has(sort)) throw fail(400, 'sort is not supported', 'INVALID_QUERY');
-  if (status && !['running', 'stopped', 'error'].includes(status)) throw fail(400, 'status filter is invalid', 'INVALID_QUERY');
+  if (status && !['running', 'stopped', 'error', 'proxy_failed'].includes(status)) throw fail(400, 'status filter is invalid', 'INVALID_QUERY');
   if (query.favorite !== undefined && ![true, false, 'true', 'false'].includes(query.favorite)) throw fail(400, 'favorite filter is invalid', 'INVALID_QUERY');
   if (browserEngine && !['chromium', 'firefox'].includes(browserEngine)) throw fail(400, 'browser engine filter is invalid', 'INVALID_QUERY');
   let items = rows;
   if (browserEngine) items = items.filter(profile => (profile.browserEngine || 'chromium') === browserEngine);
   if (favorite) items = items.filter(profile => profile.favorite);
-  if (q) items = items.filter(profile => `${profile.name} ${profile.notes} ${profile.tags.join(' ')} ${profile.folder}`.toLowerCase().includes(q));
+  // The search box also finds a profile by MAC (with or without separators) and by its device name.
+  const macQ = q.replace(/[:.\-\s]/g, '');
+  if (q) items = items.filter(profile => `${profile.name} ${profile.notes} ${profile.tags.join(' ')} ${profile.folder} ${profile.advancedSettings?.deviceName || ''} ${profile.macLabel || ''}`.toLowerCase().includes(q) || (macQ.length >= 4 && /^[0-9a-f]+$/.test(macQ) && String(profile.macLabel || '').replace(/:/g, '').toLowerCase().includes(macQ)));
   if (tag) items = items.filter(profile => profile.tags.includes(tag));
   if (folder !== undefined && folder !== '__all' && folder !== '') items = items.filter(profile => profile.folder === folder);
   if (folder === '') items = items.filter(profile => profile.folder === '');
   if (status === 'running') items = items.filter(profile => profile.running);
   if (status === 'stopped') items = items.filter(profile => !profile.running && !profile.last_error);
   if (status === 'error') items = items.filter(profile => !profile.running && profile.last_error);
+  // The assigned proxy's last stored test failed (any run state): needs a new test or a different proxy.
+  if (status === 'proxy_failed') items = items.filter(profile => profile.proxy?.lastTest?.status === 'failed');
   if (proxy === 'none') items = items.filter(profile => !profile.proxyId && !profile.proxy_id);
   else if (proxy === 'assigned') items = items.filter(profile => profile.proxyId || profile.proxy_id);
   else if (proxy && proxy !== 'any') items = items.filter(profile => (profile.proxyId || profile.proxy_id) === proxy);

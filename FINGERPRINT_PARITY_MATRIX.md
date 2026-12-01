@@ -40,3 +40,29 @@ Legend — **Status:** FULL = implemented control + browser test; PART = partial
 **Stock Chromium gap (CUSTOM):** Multilogin default **Masked/Noise** on WebRTC IP, timezone, languages, screen, fonts, media, navigator HW, WebGL/WebGPU metadata, canvas, audio, port scan — see `GET /api/privacy-engine`.
 
 **Score:** Use `LOCAL_PRODUCT_PARITY_SCORECARD.md` for whole-product %; fingerprint **control** parity vs Multilogin defaults is lower by design (honest stock browser).
+
+## AZWAH Chromium (patched build, opt-in per profile) — status 2026-11-27
+
+The 24 rows above describe **stock Chromium and Chrome Stable**. AZWAH Chromium is AZWAH's own build (`native-chromium/*.patch`, default browser for new profiles). Its protections are opt-in per profile and are listed here with the evidence in `docs/native-engine-worklog.md`. CI runners are Windows Server without a GPU, so graphics and font rows are proven only as far as noted.
+
+| Signal | Patch | State | Evidence and limit |
+|---|---|---|---|
+| Canvas noise | `canvas-noise.patch` | Windows CI verified | Stable within a site, different between sites, sessions and the unprotected value (run 45456333924 and later) |
+| AudioContext noise | `audio-screen.patch` | Windows CI verified | Differs from the unprotected value and per launch; stability within a site is not asserted |
+| Screen size | `audio-screen.patch` | Windows CI verified | Follows the profile identity |
+| CPU cores, device memory | `identity.patch` | Windows CI verified | Follows the profile identity |
+| WebGL vendor/renderer, readback | `identity.patch`, `rects-webgl-ua.patch` | Windows CI verified on SwiftShader only | Run 45723355337; real GPUs not tested |
+| Fonts | `gpu-fonts.patch` | Windows CI verified | Three installed fonts outside the profile list hidden (run 45714781031); no real-client test |
+| ClientRects | `rects-webgl-ua.patch` | Windows CI verified | getBoundingClientRect and getClientRects both scaled and equal |
+| Client hints (platform version, brand) | `rects-webgl-ua.patch` | Windows CI verified | 12.0.0 to 15.0.0, Google Chrome brand |
+| Timezone, geolocation from proxy | `windows-source.patch` | Windows CI verified | Proxy exit timezone with authenticated HTTP and SOCKS5 |
+| WebGPU adapter info | `gpu-fonts.patch` | Implemented, not observed | No adapter on the CI runner |
+| Media device counts | `media-webrtc.patch` | Windows CI verified | Live run 46075410661: real counts [0,0,0], profile [1,1,2] as configured; identifiers stable per origin and launch. Real devices not tested |
+| WebRTC public address (srflx, SDP) | `media-webrtc.patch` | Windows CI verified (loopback STUN) | Live run 46075410661: candidates and SDP show the exit address instead of the STUN-reported one. Rewrites what the page sees; non-proxied UDP stays disabled. Real proxy exit and public STUN not tested |
+| Dedicated, shared and service workers | `workers.patch` | Windows CI verified | Live run 46075410661: identity, UA and hints, timezone, languages, canvas getImageData/convertToBlob and WebGL readback equal the page in all three; fonts judged per worker type against the control (stock shared/service workers already differ from the page). WebGPU in workers not observable |
+| Persistent per-profile fingerprint | `native-identity.js`, launcher | Windows CI verified | Live run 46075410661: stable across launches, different between sites, new generation gives a new stable value. Not tested on real hardware |
+| Iframes (same-origin, cross-origin, sandboxed, about:blank) | existing patches (renderer-wide) | Windows CI verified (run 46156888680): cores, memory, UA, client hints, timezone, languages and WebGL renderer/vendor equal the page's in all four frame types; canvas readback protected in every frame and equal to the page's in same-origin and about:blank frames | WebGPU in frames not measured (runner has no WebGPU adapter); frames inside workers not tested |
+| Speech voices | `battery-speech.patch` (`--azwah-speech-voices`) | Windows CI verified (run 46131373872): the list narrows to the requested voice; the standard list is applied with the profile's hardware identity. Only hides installed voices, never invents | Runner has only the three Microsoft voices, so the effect of the default list on a machine with many language packs is untested |
+| Battery | `battery-speech.patch` (`--azwah-battery=desktop`) | Builds and launches (run 46129544457); reads as plugged in, level 1 | NOT verified to change anything: the CI runner already reports exactly that. Needs a real laptop |
+| Port-scan masking | — | Not implemented on purpose | Local Network Access already blocks public pages from reaching loopback; unverifiable in CI |
+| Real Windows 10/11 client, real GPU | — | Not tested | |
