@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.2'
-  SOURCE_SHA: 55012acc1962b7eae0f8d95a7cb746602ac22288
-  ACCEPTANCE_RUN: '46186135932'
-  EXPECTED_SHA256: 'f432725e6b256ba4a86f7b57899434e97b6426574e83e720b57dc846f87ca8ec'
+  VERSION: '2.0.0-beta.3'
+  SOURCE_SHA: 56af045784346d6c8b9737ee8309706582b8424f
+  ACCEPTANCE_RUN: '46751507343'
+  EXPECTED_SHA256: '2e54ef3f7434f623cf6df9fb68f3661908e40caed0a6e374347ea4c541b39c8a'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -82,13 +82,15 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.2 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.3 (pre-release, owner-requested).
 
-          - AZWAH Chromium 159.0.8153.0 is the default browser for new profiles; fingerprint protections (canvas, hardware and graphics identity, audio, media devices, WebRTC address, workers, frames, battery, speech voices) are opt-in per profile; new profiles start with the Standard preset.
-          - Fixes: Trash "Delete forever" now opens the name confirmation, and a delete closes leftover browser processes of the profile first; much faster profile list on large fleets; unique MAC label on restored copies.
-          - Database schema version 22 (an index). An older AZWAH will not open data that this version has migrated.
-          - Source: the files of commit 55012acc1962b7eae0f8d95a7cb746602ac22288 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
-          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+          - One-click update: after the verified download, "Install and restart" closes AZWAH, installs silently and starts it again (this version still updates from beta.2 through the download button; later versions use the new button).
+          - Premium look: new Profiles dashboard, wide License admin and settings pages, layouts checked on every page in light and dark.
+          - Protection fixes found by detector-style checks: canvas noise now agrees between toDataURL and getImageData; ClientRects noise always changes the values.
+          - Proxy: no local DNS leak and a kill switch when the proxy dies (verified on Windows); the exit-IP check falls back to other services.
+          - Database schema version 22. An older AZWAH will not open data that this version has migrated.
+          - Source: the files of commit 56af045784346d6c8b9737ee8309706582b8424f (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online and one-click update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
