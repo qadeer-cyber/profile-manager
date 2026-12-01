@@ -263,3 +263,9 @@ test('fingerprint generation is validated and stored only when above zero', asyn
   assert.equal('seedEpoch' in validateAdvancedSettings({ experimental: { seedEpoch: 0 } }).experimental, false);
   for (const bad of [-1, 1.5, 'x', 2_000_000]) assert.throws(() => validateAdvancedSettings({ experimental: { seedEpoch: bad } }), /seedEpoch/);
 });
+
+test('canvas noise picks the colour channel by meaning, so BGRA and RGBA read paths agree', async () => {
+  const patch = (await import('node:fs')).readFileSync(new URL('../native-chromium/canvas-noise.patch', import.meta.url), 'utf8');
+  assert.match(patch, /type == kBGRA_8888_SkColorType \? 2u - logical : logical/);
+  assert.doesNotMatch(patch, /offset \+ static_cast<size_t>\(\(hash >> 8\) % 3u\)/);
+});
