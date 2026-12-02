@@ -1,0 +1,100 @@
+name: AZWAH beta release for the in-app updater (owner-requested)
+# Owner request 2026-11-28: publish the tested installer so installed AZWAH copies get it through "Update" in the app.
+# Nothing is rebuilt: the installer of the named installer-acceptance run is re-verified (run, commit, hash, provenance)
+# and uploaded as a GitHub PRE-RELEASE tagged azwah-v<version>. The in-app updater (electron/release-updates.js) offers
+# pre-releases only to beta installs (version contains -beta.) and only a version higher than the installed one.
+# Starts only on a push to this branch whose commit message carries [azwah-beta-release].
+on:
+  push:
+    branches: [claude/tender-ptolemy-qh7bh3]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: azwah-branch-beta-release
+env:
+  VERSION: '2.0.0-beta.3'
+  SOURCE_SHA: 56af045784346d6c8b9737ee8309706582b8424f
+  ACCEPTANCE_RUN: '46751507343'
+  EXPECTED_SHA256: '2e54ef3f7434f623cf6df9fb68f3661908e40caed0a6e374347ea4c541b39c8a'
+jobs:
+  release:
+    if: contains(github.event.head_commit.message, '[azwah-beta-release]')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the tested installer run
+        run: |
+          set -euo pipefail
+          [[ "$ACCEPTANCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$ACCEPTANCE_RUN" | jq -e --arg sha "$SOURCE_SHA" \
+            '.head_sha == $sha and .path == ".github/workflows/azwah-ultimate-stable-chrome.yml" and .conclusion == "success"' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ACCEPTANCE_RUN }}
+          name: azwah-windows-x64-${{ env.SOURCE_SHA }}
+          path: candidate
+      - name: Verify the installer and publish the pre-release
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})-beta\.(0|[1-9][0-9]{0,8})$ ]]
+          cd candidate
+          sed -i 's/\r$//' BUILD-MANIFEST.txt SHA256SUMS.txt
+          grep -Fx "Source: $SOURCE_SHA" BUILD-MANIFEST.txt
+          # The manifest's Version line also carries the native build manifest text before the version (the builder config prints it
+          # while the version is read), so the version is the last word of that line.
+          awk -v v="$VERSION" '/^Version: /{ n = split($0, w, " "); if (w[n] == v) found = 1 } END { exit !found }' BUILD-MANIFEST.txt
+          grep -Fx "$EXPECTED_SHA256  Azwah-Setup-x64.exe" SHA256SUMS.txt
+          [[ "$(wc -l < SHA256SUMS.txt)" == 1 ]]
+          sha256sum --strict --check SHA256SUMS.txt
+          [[ "$(sha256sum Azwah-Setup-x64.exe | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
+          TAG="azwah-v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists. Review its assets before retrying."; exit 1; fi
+          # The workflow token cannot tag a commit whose history changes workflow files relative to the default branch (GitHub answers
+          # 403 and accepts only a token with the workflows permission, which GITHUB_TOKEN cannot have; diagnosed in run 46200313308).
+          # The tag therefore points at a release commit: the tested commit's files, with .github/workflows exactly as on the default
+          # branch, parented on the default branch. Every other file is checked below to be identical to the tested commit.
+          DEFAULT=$(gh api "repos/$GH_REPO" --jq .default_branch)
+          MAIN=$(gh api "repos/$GH_REPO/commits/$DEFAULT" --jq .sha)
+          SRC_TREE=$(gh api "repos/$GH_REPO/git/commits/$SOURCE_SHA" --jq .tree.sha)
+          WF_TREE=$(gh api "repos/$GH_REPO/contents/.github?ref=$MAIN" --jq '.[] | select(.name == "workflows") | .sha')
+          [[ "$WF_TREE" =~ ^[0-9a-f]{40}$ ]]
+          TREE=$(jq -n --arg base "$SRC_TREE" --arg wf "$WF_TREE" \
+            '{base_tree: $base, tree: [{path: ".github/workflows", mode: "040000", type: "tree", sha: $wf}]}' \
+            | gh api --method POST "repos/$GH_REPO/git/trees" --input - --jq .sha)
+          outside_workflows() {
+            gh api "repos/$GH_REPO/git/trees/$1?recursive=1" | jq -c 'if .truncated then error("tree listing truncated") else . end
+              | [.tree[] | select(.type == "blob") | select(.path | startswith(".github/workflows/") | not) | [.path, .mode, .sha]] | sort'
+          }
+          [[ "$(outside_workflows "$SRC_TREE")" == "$(outside_workflows "$TREE")" ]]
+          [[ "$(gh api "repos/$GH_REPO/git/trees/$TREE?recursive=1" --jq '.tree[] | select(.path == ".github/workflows") | .sha')" == "$WF_TREE" ]]
+          echo "release commit tree $TREE: every file outside .github/workflows equals $SOURCE_SHA; workflows equal $DEFAULT ($MAIN)"
+          RELEASE_MESSAGE="AZWAH $VERSION release commit
+
+          Files of tested commit $SOURCE_SHA (installer acceptance run $ACCEPTANCE_RUN, installer SHA-256 $EXPECTED_SHA256).
+          .github/workflows is as on $DEFAULT, because the workflow token cannot tag a commit that changes workflow files."
+          REL=$(jq -n --arg tree "$TREE" --arg parent "$MAIN" --arg msg "$RELEASE_MESSAGE" \
+            '{message: $msg, tree: $tree, parents: [$parent]}' | gh api --method POST "repos/$GH_REPO/git/commits" --input - --jq .sha)
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
+          echo "tag $TAG -> $REL"
+          cat > notes.md <<'NOTES'
+          AZWAH 2.0.0-beta.3 (pre-release, owner-requested).
+
+          - One-click update: after the verified download, "Install and restart" closes AZWAH, installs silently and starts it again (this version still updates from beta.2 through the download button; later versions use the new button).
+          - Premium look: new Profiles dashboard, wide License admin and settings pages, layouts checked on every page in light and dark.
+          - Protection fixes found by detector-style checks: canvas noise now agrees between toDataURL and getImageData; ClientRects noise always changes the values.
+          - Proxy: no local DNS leak and a kill switch when the proxy dies (verified on Windows); the exit-IP check falls back to other services.
+          - Database schema version 22. An older AZWAH will not open data that this version has migrated.
+          - Source: the files of commit 56af045784346d6c8b9737ee8309706582b8424f (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online and one-click update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+
+          Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
+          NOTES
+          sed -i 's/^          //' notes.md
+          gh release create "$TAG" --verify-tag --prerelease --title "AZWAH $VERSION" \
+            --notes-file notes.md Azwah-Setup-x64.exe SHA256SUMS.txt BUILD-MANIFEST.txt
+          gh release view "$TAG" --json url,isPrerelease,assets --jq '{url, isPrerelease, assets: [.assets[] | {name, size, digest}]}'

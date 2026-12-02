@@ -88,17 +88,21 @@ export async function verifyStableBrowserLocation(context, expected, { verifyCoo
   let stage = 'proxy exit IP';
   try {
     page = await context.newPage();
-    const { publicIp } = await import('../proxy-location.js');
-    // One retry for a transient network failure or a non-OK reply, as the server-side probe does.
-    // A reply naming a different exit IP is not retried.
+    const { publicIp, EXIT_ENDPOINTS } = await import('../proxy-location.js');
+    // Each try uses the next exit-IP service (the server-side probe does the same), so one service being down does not
+    // block a launch. A reply naming a different exit IP is not retried.
     let observed = null;
-    for (let attempt = 0; attempt < 2 && observed == null; attempt++) {
+    let origin = new URL(EXIT_ENDPOINTS[0]).origin;
+    for (let attempt = 0; attempt < EXIT_ENDPOINTS.length && observed == null; attempt++) {
       if (attempt) await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      const endpoint = new URL(EXIT_ENDPOINTS[attempt]);
       let response;
-      try { response = await page.goto('https://api64.ipify.org/?format=json', { timeout: 15000 }); }
+      try { response = await page.goto(endpoint.href, { timeout: 15000 }); }
       catch { continue; }
-      if (!response?.ok() || new URL(response.url()).origin !== 'https://api64.ipify.org') continue;
-      observed = publicIp((await response.json().catch(() => null))?.ip) ?? '';
+      if (!response?.ok() || new URL(response.url()).origin !== endpoint.origin) continue;
+      const body = await response.json().catch(() => null);
+      observed = publicIp(body?.ip) ?? '';
+      origin = endpoint.origin;
     }
     if (observed !== expected.ip) throw new Error('Exit IP mismatch');
     stage = 'page timezone';
@@ -125,7 +129,7 @@ export async function verifyStableBrowserLocation(context, expected, { verifyCoo
         !expectedOffsets.every((offset, index) => offsets[index] === offset)) throw new Error('Timezone offset mismatch');
     if (verifyCoordinates) {
       stage = 'browser geolocation';
-      await context.grantPermissions(['geolocation'], { origin: 'https://api64.ipify.org' });
+      await context.grantPermissions(['geolocation'], { origin });
       permissionsGranted = true;
       const coordinates = await page.evaluate(() => new Promise((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(({ coords }) => resolve({

@@ -14,6 +14,7 @@ import { beginLaunchMetrics, finalizeLaunchMetrics, getLaunchMetrics, markBrowse
 import { runWithLaunchQueue, launchQueueState, pendingLaunchCount } from './launch-queue.js';
 export { pendingLaunchCount };
 import { hostResourceSample, profileResourceRows } from './resource-monitor.js';
+import { nativeCrashLines } from './browser-runtime/native-crash-log.js';
 import { recoverySnapshot, sweepAbandonedLocks } from './crash-recovery.js';
 import { chromiumIdentity } from './chromium-identity.js';
 import { extensionLaunchPlan } from './extensions.js';
@@ -796,7 +797,16 @@ function recordLifecycle(event) {
   if (lifecycleReports.length > 100) lifecycleReports.shift();
 }
 export function lifecycleReport() {
-  return { generatedAt: new Date().toISOString(), hostResources: hostResourceSample(), events: lifecycleReports.slice() };
+  // Renderer crash lines (CHECK failures) of AZWAH Chromium profiles, scrubbed of URLs and paths; profile ids only.
+  const browserCrashes = [];
+  try {
+    for (const { id } of db.prepare('SELECT id FROM profiles').all()) {
+      let dir; try { dir = userDataDir(id); } catch { continue; }
+      const lines = nativeCrashLines(path.join(dir, 'azwah-native'));
+      if (lines.length) browserCrashes.push({ profileId: id, lines });
+    }
+  } catch {}
+  return { generatedAt: new Date().toISOString(), hostResources: hostResourceSample(), events: lifecycleReports.slice(), browserCrashes };
 }
 
 function logClassifierEvidence(id, entry, chosen) {
