@@ -6,17 +6,17 @@ name: AZWAH beta release for the in-app updater (owner-requested)
 # Starts only on a push to this branch whose commit message carries [azwah-beta-release].
 on:
   push:
-    branches: [claude/tender-ptolemy-qh7bh3]
+    branches: [feature/azwah-ultimate-2]
 permissions:
   actions: read
   contents: write
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.3'
-  SOURCE_SHA: 56af045784346d6c8b9737ee8309706582b8424f
-  ACCEPTANCE_RUN: '46751507343'
-  EXPECTED_SHA256: '2e54ef3f7434f623cf6df9fb68f3661908e40caed0a6e374347ea4c541b39c8a'
+  VERSION: '2.0.0-beta.4'
+  SOURCE_SHA: 472a4ac26210fa1fd10b244cf0320deb105c13a8
+  ACCEPTANCE_RUN: '46980136925'
+  EXPECTED_SHA256: '442c56b9e92d7954e528a7127ab62e5654a9a32bc0ca93bcb0d6c2d0609b3a29'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -82,15 +82,16 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.3 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.4 (pre-release, owner-requested).
 
-          - One-click update: after the verified download, "Install and restart" closes AZWAH, installs silently and starts it again (this version still updates from beta.2 through the download button; later versions use the new button).
-          - Premium look: new Profiles dashboard, wide License admin and settings pages, layouts checked on every page in light and dark.
-          - Protection fixes found by detector-style checks: canvas noise now agrees between toDataURL and getImageData; ClientRects noise always changes the values.
-          - Proxy: no local DNS leak and a kill switch when the proxy dies (verified on Windows); the exit-IP check falls back to other services.
-          - Database schema version 22. An older AZWAH will not open data that this version has migrated.
-          - Source: the files of commit 56af045784346d6c8b9737ee8309706582b8424f (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
-          - Tested on GitHub-hosted Windows Server (install, upgrade, online and one-click update with preserved profiles, uninstall; live browser probes). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+          - Calm theme: soft neutral colours in light and dark, without glows, neon gradients or the busy background.
+          - Consistent fingerprints for new profiles (and after "New fingerprint"): desktop graphics cards with their own WebGPU architecture, desktop screen sizes, memory that fits the CPU core count, no Windows 11-only font on Windows 10. Existing profiles keep their fingerprint unchanged.
+          - Privacy Engine and custom native Chromium are no longer offered for new profiles; profiles that use them keep working.
+          - Crash diagnostics: if a page shows "Aw, Snap!" in AZWAH Chromium, the lifecycle report in Diagnostics now includes the browser's crash line (no URLs or personal data), so the cause can be fixed.
+          - Site crash check: 22 popular sites (Shopify sign-in included) opened with every protection on, on two graphics modes, without a crash.
+          - Includes everything in beta.3. Updates from beta.3 with "Install and restart".
+          - Source: the files of commit 472a4ac26210fa1fd10b244cf0320deb105c13a8 (the tested installer's commit, merged into main). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES

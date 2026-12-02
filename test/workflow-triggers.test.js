@@ -56,6 +56,8 @@ test('no workflow publishes a release on a push to this branch, except the owner
   for (const file of fs.readdirSync(dir).filter(f => /\.ya?ml$/.test(f))) {
     const text = fs.readFileSync(path.join(fileURLToPath(dir), file), 'utf8');
     if (!text.includes(BRANCH) || file === PRERELEASE) continue;
+    // The owner-requested beta release for the in-app updater publishes only on its own tag.
+    if (file === 'azwah-branch-beta-release.yml') { assert.match(text, /if: contains\(github\.event\.head_commit\.message, '\[azwah-beta-release\]'\)/); assert.doesNotMatch(text, /workflow_dispatch|electron-builder/); continue; }
     assert.doesNotMatch(text, /softprops\/action-gh-release|gh release create|actions\/create-release/, `${file} would publish a release`);
   }
   const { text } = load(PRERELEASE);
