@@ -62,7 +62,7 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
    if (image_bitmap) {
      auto* options = ImageEncodeOptions::Create();
      options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
-@@ -2303,4 +2322,107 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
+@@ -2303,4 +2322,124 @@ void HTMLCanvasElement::EnsureAccessibilityManager() {
    }
  }
  
@@ -125,7 +125,11 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
 +    for (int x = 0; x < pixmap.width(); ++x) {
 +      const size_t offset = static_cast<size_t>(y) * row_bytes +
 +                            static_cast<size_t>(x) * 4u;
-+      if (bytes[offset + 3] == 0) {
++      // Only fully opaque pixels: a partly transparent pixel does not survive
++      // the premultiply round trip of toDataURL, decode, draw, getImageData,
++      // so changing it would make the two read paths disagree (a detector
++      // check; stock Chromium agrees).
++      if (bytes[offset + 3] != 255) {
 +        continue;
 +      }
 +      const uint64_t position =
@@ -135,8 +139,21 @@ index 4b1d02f04a0d84de3be485a6e06d248152c6b99c..2db377cbd8172ec4760e09ae54299b3b
 +      if ((hash & 31u) != 0) {
 +        continue;
 +      }
-+      const size_t channel = offset + static_cast<size_t>((hash >> 8) % 3u);
-+      const uint8_t changed = bytes[channel] ^ 1u;
++      // Pick the colour channel by meaning (0 red, 1 green, 2 blue), not by
++      // byte position: the canvas bitmap is BGRA while getImageData is RGBA,
++      // so byte-position noise landed on different colours in the two read
++      // paths and a detector saw them disagree.
++      const size_t logical = static_cast<size_t>((hash >> 8) % 3u);
++      const size_t channel =
++          offset + (type == kBGRA_8888_SkColorType ? 2u - logical : logical);
++      // The low bit is SET to a keyed value, not flipped: applying the
++      // protection twice must give the same pixels. A flip cancels itself when
++      // a script reads an already protected image again (toDataURL, decode,
++      // draw, getImageData), which restores the true pixels and makes the two
++      // read paths disagree.
++      const uint8_t keyed_bit = static_cast<uint8_t>((hash >> 16) & 1u);
++      const uint8_t changed =
++          static_cast<uint8_t>((bytes[channel] & 0xfeu) | keyed_bit);
 +      if (!premultiplied || changed <= bytes[offset + 3]) {
 +        bytes[channel] = changed;
 +      }

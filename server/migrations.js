@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { DEFAULT_ADVANCED_SETTINGS } from './advanced-settings.js';
+// The expression the index above is built on; queries must use exactly this text to use the index.
+export const SAVED_MAC_LABEL_SQL = "CASE WHEN json_valid(advanced_settings) THEN json_extract(advanced_settings,'$.macLabel') END";
 // Versioned schema migrations. Each migration runs once, in order, inside a transaction.
 // Versions 1-6 are the v0.4.0 schema (be575c770a8b76596e6bbcb9f8dda1b12cc79be0).
 // Later versions are additive: they add objects and do not rewrite or delete profile rows.
@@ -206,6 +208,12 @@ export const migrations = [
       CREATE INDEX idx_automation_sessions_profile ON automation_sessions(profile_id);
       CREATE UNIQUE INDEX idx_automation_sessions_active ON automation_sessions(profile_id)
         WHERE status IN ('ready','stopping');`);
+    } },
+  // Finds a profile by its saved MAC label without reading every profile's settings (creating a profile checks that the new
+  // label is unused). An index on an expression, not a new column: nothing is added to profile rows, backups or API output, and
+  // no write path has to keep a copy in step. Settings that are not valid JSON have no saved label, as before.
+  { version: 22, name: 'index on the saved MAC label', up: db => {
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_profiles_saved_mac_label ON profiles((${SAVED_MAC_LABEL_SQL}))`);
     } },
 ];
 

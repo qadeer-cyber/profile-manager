@@ -14,6 +14,10 @@ on:
         description: 'Stop/restart cycles'
         required: false
         default: '30'
+      stress_iterations:
+        description: 'If above 0: only run this many cold launch iterations (alternating HTTP and SOCKS5) with Chromium logs, instead of the qualification steps'
+        required: false
+        default: '0'
 permissions:
   contents: read
   actions: read
@@ -27,7 +31,8 @@ jobs:
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       # Chain run whose archive a tag-triggered run tests (manual dispatch can name another).
-      NATIVE_RUN: '45767883842'
+      NATIVE_RUN: '45719091368'
+      STRESS: ${{ inputs.stress_iterations || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +72,9 @@ jobs:
           if ($m.audioScreenPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_AUDIO_SCREEN=1' | Add-Content $env:GITHUB_ENV }
           if ($m.gpuFontsPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_GPU_FONTS=1' | Add-Content $env:GITHUB_ENV }
           if ($m.rectsUaPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_RECTS_UA=1' | Add-Content $env:GITHUB_ENV }
-          if ($m.voicesBatteryPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_VOICES_BATTERY=1' | Add-Content $env:GITHUB_ENV }
+          if ($m.mediaWebrtcPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_MEDIA_WEBRTC=1' | Add-Content $env:GITHUB_ENV }
+          if ($m.workersPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_WORKERS=1' | Add-Content $env:GITHUB_ENV }
+          if ($m.batterySpeechPatchSha256) { 'AZWAH_NATIVE_CHROMIUM_BATTERY_SPEECH=1' | Add-Content $env:GITHUB_ENV }
       - name: Install dependencies and proxy-location data
         shell: pwsh
         run: |
@@ -76,10 +83,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/fetch-dbip-lite.mjs
           exit $LASTEXITCODE
+      - name: Cold launch stress (only when stress_iterations is above 0)
+        if: env.STRESS != '0'
+        shell: pwsh
+        run: ./scripts/native-launch-stress.ps1 -Iterations ([int]$env:STRESS)
+      - name: Keep the Chromium logs of the stress iterations
+        if: env.STRESS != '0' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: azwah-launch-stress-logs
+          path: ${{ runner.temp }}/stress-*
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Proxy, timezone, isolation and stop/restart cycles
+        if: env.STRESS == '0'
         shell: pwsh
         env:
           AZWAH_NATIVE_CYCLES: ${{ inputs.cycles || '30' }}
+          # Chromium's own log, so an early browser exit can be explained (test only; never passed by the app itself).
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome.log'
         run: |
           node --test --test-force-exit test/azwah-native-windows-live.test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -87,12 +109,65 @@ jobs:
           $env:AZWAH_NATIVE_CYCLES = '10'
           node --test --test-force-exit test/azwah-native-windows-live.test.js
           exit $LASTEXITCODE
+      - name: Proxy leak checks (host names reach the proxy; nothing goes direct once the proxy is gone)
+        if: env.STRESS == '0'
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-leak.log'
+        run: |
+          # A name that resolves locally (so a direct connection would work and be seen), but only the proxy should ever be asked for it.
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "127.0.0.1 azwah-leak-test.test"
+          node --test --test-force-exit test/azwah-proxy-leak-windows-live.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PM_TEST_SOCKS5 = '1'
+          node --test --test-force-exit test/azwah-proxy-leak-windows-live.test.js
+          exit $LASTEXITCODE
       - name: Canvas protection and hardware/graphics identity observed in the browser
-        if: env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1'
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
         shell: pwsh
         env:
           # The runner has no GPU: software WebGL (test only; never passed by the app itself).
-          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader'
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-fp.log'
         run: |
           node --test --test-force-exit test/azwah-fingerprint-windows-live.test.js
           exit $LASTEXITCODE
+      - name: Worker coverage (dedicated, shared and service workers against the page)
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-workers.log'
+        run: |
+          node --test --test-force-exit test/azwah-worker-windows-live.test.js
+          exit $LASTEXITCODE
+      - name: Frame coverage (same-origin, cross-origin, sandboxed and about:blank iframes against the page)
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-frames.log'
+        run: |
+          node --test --test-force-exit test/azwah-frame-windows-live.test.js
+          exit $LASTEXITCODE
+      - name: Detector checks (native-ness, self-consistency, HTTP versus JavaScript, cross-property sense)
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1')
+        shell: pwsh
+        env:
+          AZWAH_NATIVE_TEST_EXTRA_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader --enable-logging --v=0 --log-file=${{ runner.temp }}\\azwah-chrome-lies.log'
+        run: |
+          node --test --test-force-exit test/azwah-lies-windows-live.test.js
+          exit $LASTEXITCODE
+      - name: Strict protection launch rules (needs a build with every protection)
+        if: env.STRESS == '0' && (env.AZWAH_NATIVE_CHROMIUM_CANVAS == '1' && env.AZWAH_NATIVE_CHROMIUM_IDENTITY == '1' && env.AZWAH_NATIVE_CHROMIUM_AUDIO_SCREEN == '1' && env.AZWAH_NATIVE_CHROMIUM_GPU_FONTS == '1' && env.AZWAH_NATIVE_CHROMIUM_RECTS_UA == '1' && env.AZWAH_NATIVE_CHROMIUM_MEDIA_WEBRTC == '1')
+        shell: pwsh
+        run: |
+          node --test --test-force-exit test/azwah-strict-windows-live.test.js
+          exit $LASTEXITCODE
+      - name: Browser log and crash evidence (only when a launch or probe step failed)
+        if: failure()
+        shell: pwsh
+        run: |
+          foreach ($name in 'azwah-chrome.log', 'azwah-chrome-fp.log', 'azwah-chrome-workers.log', 'azwah-chrome-frames.log', 'azwah-chrome-leak.log', 'azwah-chrome-lies.log') {
+            $log = Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path $log) { Write-Output "CHROME_LOG $name bytes=$((Get-Item $log).Length)"; Get-Content $log -Tail 80 } else { Write-Output "CHROME_LOG $name none written" }
+          }
+          Get-ChildItem -Recurse -Filter '*.dmp' -ErrorAction SilentlyContinue -Path $env:RUNNER_TEMP, $env:LOCALAPPDATA | Select-Object -First 5 FullName, Length | Format-Table | Out-String | Write-Output
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { $_.Message.Substring(0, [Math]::Min(400, $_.Message.Length)) } | Write-Output

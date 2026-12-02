@@ -1,0 +1,63 @@
+name: AZWAH Chromium site crash probe
+# Opens real websites in AZWAH Chromium with every protection switch and reports renderer crashes with the browser log,
+# then narrows a crash down to one protection switch. Starts on a manual dispatch or a push whose message has its tag.
+on:
+  push:
+    branches: [feature/azwah-ultimate-2]
+  workflow_dispatch:
+    inputs:
+      native_run_id:
+        description: 'Chromium chain run whose AZWAH Chromium archive is probed'
+        required: false
+        default: '46653195394'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[azwah-site-crash]') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: ['default', 'swiftshader']
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      NATIVE_RUN: '46653195394'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: azwah-chromium-win64-*
+          run-id: ${{ inputs.native_run_id || env.NATIVE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/azwah-chromium
+          merge-multiple: true
+      - name: Unpack and let the sandbox read the browser folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'azwah-chromium') -Filter 'azwah-chromium-win64.zip' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'azwah-browser'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
+          icacls $dir /grant '*S-1-15-2-1:(OI)(CI)(RX)' '*S-1-15-2-2:(OI)(CI)(RX)' /T /C /Q | Out-Null
+          $exe = Get-ChildItem -LiteralPath $dir -Recurse -Filter chrome.exe | Select-Object -First 1
+          "AZWAH_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - run: npm ci --ignore-scripts
+      - name: Probe websites
+        shell: pwsh
+        env:
+          EXTRA_ARGS: ${{ matrix.gpu == 'swiftshader' && '--use-angle=swiftshader --enable-unsafe-swiftshader' || '' }}
+        run: node scripts/site-crash-probe.mjs $env:AZWAH_EXE (Join-Path $env:RUNNER_TEMP 'probe')
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-crash-probe-${{ matrix.gpu }}
+          path: ${{ runner.temp }}/probe/*.txt
+          retention-days: 7

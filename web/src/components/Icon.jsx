@@ -29,6 +29,8 @@ const P = {
   window: 'M4 5h16v14H4zM4 9h16M7 7h.01',
   left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', move: 'M3 6h6l2 2h10v11H3zM10 14h6M13 11l3 3-3 3',
   user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0',
+  cloud: 'M7 18a4 4 0 01-.6-7.95A6 6 0 0118 9.5a4.2 4.2 0 01-.5 8.5zM12 11v6M9.5 14.5L12 17l2.5-2.5',
+  grid: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
 };
 // Filled dots read better than stroked paths at 16px.
 const DOTS = { more: [[12, 5], [12, 12], [12, 19]], 'more-h': [[5, 12], [12, 12], [19, 12]] };

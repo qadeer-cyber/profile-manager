@@ -10,10 +10,10 @@ import { geoIpCredentials } from '../geoip-settings.js';
 import { resolveProxyLocationWithRetry } from '../proxy-location.js';
 import { isAlive, killTree } from '../proc.js';
 import { isPackaged, azwahNativeTestAvailable } from '../testflags.js';
-import { nativeIdentityArgs, nativeIdentityFor } from './native-identity.js';
+import { nativeIdentityArgs, nativeIdentityFor, noiseSeedsFor } from './native-identity.js';
 import { chromiumPolicyArgs } from '../webrtc-policy.js';
+import { strictPreconditions } from '../protection-presets.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
-import { validateBrowserSettings } from '../browser-settings.js';
 
 export const RECEIPT_NOT_READY = new Set(['ENOENT', 'EBUSY', 'EPERM', 'EACCES']);
 const error = (message, code = 'AZWAH_NATIVE_UNAVAILABLE') =>
@@ -57,8 +57,9 @@ function developmentBinary() {
     const audioScreen = /^[a-f0-9]{64}$/i.test(manifest.audioScreenPatchSha256 || '');
     const gpuFonts = /^[a-f0-9]{64}$/i.test(manifest.gpuFontsPatchSha256 || '');
     const rectsUa = /^[a-f0-9]{64}$/i.test(manifest.rectsUaPatchSha256 || '');
-    const voicesBattery = /^[a-f0-9]{64}$/i.test(manifest.voicesBatteryPatchSha256 || '');
-    return { exe: path.join(directory, 'chrome.exe'), hash: fileHash('chrome.exe'), dllHash: fileHash('chrome.dll'), canvas, identity, audioScreen, gpuFonts, rectsUa, voicesBattery };
+    const mediaWebrtc = /^[a-f0-9]{64}$/i.test(manifest.mediaWebrtcPatchSha256 || '');
+    const batterySpeech = /^[a-f0-9]{64}$/i.test(manifest.batterySpeechPatchSha256 || '');
+    return { exe: path.join(directory, 'chrome.exe'), hash: fileHash('chrome.exe'), dllHash: fileHash('chrome.dll'), canvas, identity, audioScreen, gpuFonts, rectsUa, mediaWebrtc, batterySpeech };
   }
   const exe = process.env.AZWAH_NATIVE_CHROMIUM_EXE;
   const hash = process.env.AZWAH_NATIVE_CHROMIUM_SHA256;
@@ -70,7 +71,21 @@ function developmentBinary() {
   return { exe, hash: hash.toLowerCase(), dllHash: dllHash.toLowerCase(), canvas: process.env.AZWAH_NATIVE_CHROMIUM_CANVAS === '1',
     identity: process.env.AZWAH_NATIVE_CHROMIUM_IDENTITY === '1', audioScreen: process.env.AZWAH_NATIVE_CHROMIUM_AUDIO_SCREEN === '1',
     gpuFonts: process.env.AZWAH_NATIVE_CHROMIUM_GPU_FONTS === '1', rectsUa: process.env.AZWAH_NATIVE_CHROMIUM_RECTS_UA === '1',
-    voicesBattery: process.env.AZWAH_NATIVE_CHROMIUM_VOICES_BATTERY === '1' };
+    mediaWebrtc: process.env.AZWAH_NATIVE_CHROMIUM_MEDIA_WEBRTC === '1',
+    batterySpeech: process.env.AZWAH_NATIVE_CHROMIUM_BATTERY_SPEECH === '1' };
+}
+
+// Which opt-in protections the installed AZWAH Chromium build contains (from its manifest). All false when no build
+// is installed. Presets enable only these, because the launcher refuses a profile that asks for a missing one.
+export function azwahNativeFeatures() {
+  try {
+    const b = developmentBinary();
+    return { canvas: Boolean(b.canvas), identity: Boolean(b.identity), audioScreen: Boolean(b.audioScreen), gpuFonts: Boolean(b.gpuFonts), rectsUa: Boolean(b.rectsUa), mediaWebrtc: Boolean(b.mediaWebrtc), batterySpeech: Boolean(b.batterySpeech) };
+  } catch {
+    // Tests only (PM_TEST_AZWAH_NATIVE_AVAILABLE, never honoured when packaged): features named by environment flags.
+    const test = azwahNativeTestAvailable() ? n => process.env[`AZWAH_NATIVE_CHROMIUM_${n}`] === '1' : () => false;
+    return { canvas: test('CANVAS'), identity: test('IDENTITY'), audioScreen: test('AUDIO_SCREEN'), gpuFonts: test('GPU_FONTS'), rectsUa: test('RECTS_UA'), mediaWebrtc: test('MEDIA_WEBRTC'), batterySpeech: test('BATTERY_SPEECH') };
+  }
 }
 
 // True when this installation carries a provenance-checked AZWAH Chromium (packaged Windows build only).
@@ -126,9 +141,19 @@ function proxyRelay(proxy) {
   });
 }
 
+// Throws (409) listing every broken Strict rule; does nothing for a profile that does not use Strict.
+export function assertStrictLaunchAllowed(profile, features) {
+  const failures = strictPreconditions({ profile, features });
+  if (failures.length) {
+    throw Object.assign(error(`Strict protection did not allow this launch. ${failures.map(f => f.message).join(' ')}`, failures[0].code), { strictFailures: failures });
+  }
+}
+
 export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRotation) {
-  const { exe, hash, dllHash, canvas, identity, audioScreen, gpuFonts, rectsUa, voicesBattery } = developmentBinary();
+  const { exe, hash, dllHash, canvas, identity, audioScreen, gpuFonts, rectsUa, mediaWebrtc, batterySpeech } = developmentBinary();
   if (opts.automation || opts.headless) throw error('Native Azwah interactive profiles cannot start in automation mode.');
+  // Strict protection fails closed: nothing is launched unless every rule holds (see server/protection-presets.js).
+  assertStrictLaunchAllowed(profile, { canvas, identity, audioScreen, gpuFonts, rectsUa, mediaWebrtc, batterySpeech });
   const canvasProtection = profile.advancedSettings?.experimental?.canvasReadback === 'prototype';
   if (canvasProtection && !canvas) {
     throw error('This AZWAH Chromium build does not include canvas protection. Turn it off for this profile or update AZWAH.', 'AZWAH_NATIVE_CANVAS_UNSUPPORTED');
@@ -192,22 +217,16 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     const args = [`--user-data-dir=${nativeDir}`, '--no-first-run', '--no-default-browser-check'];
     // Opt-in canvas readback protection: a new secret per launch, so values are stable within a site for this
     // session and differ between sites, profiles and launches (docs/privacy-threat-model.md).
-    if (canvasProtection) args.push(`--azwah-canvas-seed=${randomUUID().replace(/-/g, '')}`);
+    // Seeds are persistent per profile (and fingerprint generation): the same fingerprint on every launch, a new one only on request.
+    const seeds = noiseSeedsFor(profile.id, profile.advancedSettings?.experimental?.seedEpoch || 0);
+    if (canvasProtection) args.push(`--azwah-canvas-seed=${seeds.canvas}`);
     // ClientRects protection travels with canvas protection (new value each launch) when the build has it.
-    if (canvasProtection && rectsUa) args.push(`--azwah-rects-seed=${randomUUID().replace(/-/g, '')}`);
+    if (canvasProtection && rectsUa) args.push(`--azwah-rects-seed=${seeds.rects}`);
     // The screen size is part of the hardware identity once the build supports it.
-    if (hardwareIdentity) args.push(...nativeIdentityArgs(nativeIdentityFor(profile.id), { screen: audioScreen, gpuFonts, clientHints: rectsUa, voicesBattery }));
-    if (audioProtection) args.push(`--azwah-audio-seed=${randomUUID().replace(/-/g, '')}`);
-    // Language: the profile's own languages, else the proxy country's language (as Chrome Stable profiles do).
-    let regional = { languages: [], locale: null };
-    try { regional = validateBrowserSettings(profile.browserSettings || {}); } catch {}
-    let languages = Array.isArray(regional.languages) ? [...regional.languages] : [];
-    let locale = regional.locale || null;
-    if (!languages.length && !locale && /^[A-Z]{2}$/.test(location?.country || '')) {
-      try { const inferred = new Intl.Locale('und-' + location.country).maximize(); locale = `${inferred.language}-${location.country}`; } catch {}
-    }
-    if (!languages.length && locale) languages = locale.startsWith('en-') ? [locale] : [locale, locale.split('-')[0], 'en-US', 'en'];
-    if (languages.length) args.push(`--accept-lang=${languages.join(',')}`, `--lang=${locale || languages[0]}`);
+    if (hardwareIdentity) args.push(...nativeIdentityArgs(nativeIdentityFor(profile.id, profile.advancedSettings?.experimental?.seedEpoch || 0), { screen: audioScreen, gpuFonts, clientHints: rectsUa, media: mediaWebrtc, mediaSeed: seeds.media, batterySpeech }));
+    // WebRTC server-reflexive candidates show the verified proxy exit address instead of this computer's address.
+    if (proxy && mediaWebrtc && location?.ip) args.push(`--azwah-webrtc-public-ip=${location.ip}`);
+    if (audioProtection) args.push(`--azwah-audio-seed=${seeds.audio}`);
     // WebRTC must not open UDP outside the proxy (it would reveal the real IP). Proxy profiles always get
     // disable_non_proxied_udp, like Chrome Stable proxy profiles; others keep their own WebRTC setting.
     const webrtcArgs = proxy ? chromiumPolicyArgs({ mode: 'disable_non_proxied_udp' }) : chromiumPolicyArgs(profile.webrtcSettings || {});
@@ -232,7 +251,12 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     while (true) {
       checkCancelled();
       if (spawnFailed || child.exitCode !== null || child.signalCode !== null || !child.pid || Date.now() >= deadline) {
-        throw error('Native Azwah exited or did not verify browser startup.', 'PROXY_BROWSER_IDENTITY_FAILED');
+        // Say which of the two it was: the browser process ended early (exit code or signal), or it ran but never wrote
+        // the verified-startup receipt before the deadline. The message text is unchanged for callers that match it.
+        const startupEnded = spawnFailed || child.exitCode !== null || child.signalCode !== null || !child.pid;
+        throw Object.assign(error('Native Azwah exited or did not verify browser startup.', 'PROXY_BROWSER_IDENTITY_FAILED'), {
+          extra: { startup: startupEnded ? 'browser_exited' : 'receipt_timeout', exitCode: child.exitCode, signal: child.signalCode, spawnFailed, waitedMs: 25000 - Math.max(0, deadline - Date.now()) },
+        });
       }
       try {
         if (fs.readFileSync(receipt, 'utf8') === expected) break;

@@ -76,7 +76,7 @@ test('signed Chrome verifies an authenticated ' + protocol + ' public-egress pro
   let authenticated = 0;
   const proxy = protocol === 'socks5' ? socksFixture(username, password, () => { authenticated++; }) : new Server({ host: '127.0.0.1', port: 0, prepareRequestFunction: request => {
     const allowed = request.username === username && request.password === password &&
-      request.hostname === 'api64.ipify.org' && request.port === 443;
+      ['api64.ipify.org', 'api.ipify.org', 'ifconfig.co'].includes(request.hostname) && request.port === 443;
     if (allowed) authenticated++;
     return { requestAuthentication: !allowed };
   } });

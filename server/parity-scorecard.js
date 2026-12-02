@@ -1,9 +1,9 @@
 // Evidence-backed local product parity (not Multilogin SaaS scope).
 export const SCORECARD = Object.freeze([
   { id: 'profiles', area: 'Profile management', status: 'VERIFIED', evidence: 'test/m7-browser.test.js, SQLite profiles CRUD' },
-  { id: 'proxy', area: 'Proxy library + SOCKS auth relay', status: 'VERIFIED', evidence: 'test/proxy-library.e2e.js, encrypted creds' },
+  { id: 'proxy', area: 'Proxy library + SOCKS auth relay', status: 'VERIFIED', evidence: 'test/proxy-library.e2e.js, encrypted creds; Windows CI run 46291299352 (AZWAH Chromium, HTTP and SOCKS5): the proxy receives host names (no local DNS) and no request reaches the origin while the proxy is down (kill switch); scheduled re-tests of used proxies (test/proxy-health-api.test.js)' },
   { id: 'browser_config', area: 'Browser regional + advanced settings', status: 'VERIFIED', evidence: 'test/m3, test/m6 launch tests' },
-  { id: 'fingerprint_controls', area: 'Fingerprint privacy controls (stock)', status: 'PARTIAL', evidence: 'FINGERPRINT_PARITY_MATRIX.md — mask/noise rows custom Chromium' },
+  { id: 'fingerprint_controls', area: 'Fingerprint privacy controls (stock)', status: 'PARTIAL', evidence: 'FINGERPRINT_PARITY_MATRIX.md — stock-Chromium rows; masked rows are in the AZWAH Chromium table of that file' },
   { id: 'fingerprint_diagnostics', area: 'Fingerprint diagnostics + consistency', status: 'VERIFIED', evidence: 'test/fingerprint-browser.test.js, test/fingerprint-gaps-browser.test.js' },
   { id: 'cookies', area: 'Cookies + local storage', status: 'VERIFIED', evidence: 'test/m7-browser.test.js isolation' },
   { id: 'extensions', area: 'Extensions per profile', status: 'VERIFIED', evidence: 'test/m4 extensions launch' },
@@ -17,7 +17,7 @@ export const SCORECARD = Object.freeze([
   { id: 'geolocation_modes', area: 'Geolocation Allow/Ask/Deny', status: 'VERIFIED', evidence: 'test/fingerprint-gaps-browser.test.js' },
   { id: 'chromium_lifecycle', area: 'Chromium install backup/rollback', status: 'VERIFIED', evidence: 'test/chromium-lifecycle.test.js' },
   { id: 'crash_recovery', area: 'Crash/orphan recovery + locks', status: 'VERIFIED', evidence: 'test/m17-crash-recovery.test.js, m17-windows-native-ci; GHA windows-2022 PASS' },
-  { id: 'multilogin_mask_parity', area: 'Multilogin-style masked fingerprints', status: 'UNSUPPORTED', evidence: 'Requires custom Chromium — privacy-engine-report.js' },
+  { id: 'multilogin_mask_parity', area: 'Multilogin-style masked fingerprints (AZWAH Chromium)', status: 'PARTIAL', evidence: 'AZWAH Chromium, Windows CI (build 46126821736; live runs 46129544457, 46131373872, 46156888680; earlier 46075410661): canvas, audio, screen, CPU/memory, WebGL name and readback, fonts, ClientRects, client hints, media device counts, WebRTC address, persistent per-profile fingerprint, dedicated/shared/service worker coverage, same-origin/cross-origin/sandboxed/about:blank iframes and the speech voice filter all observed in the browser; installer acceptance run 46139449872 launches a Standard-protection profile from the installed app. NOT verified: WebGPU (including in frames), real-GPU WebGL, battery masking against a real battery, real devices and a real proxy exit, real Windows 10/11 client, code signing' },
 ]);
 
 const WEIGHT = Object.freeze({
@@ -39,6 +39,6 @@ export function computeParityCoverage(items = SCORECARD) {
     earnedCredits: earned,
     localProductParityPercent: percent,
     rows,
-    multiloginControlParityNote: 'Multilogin masked/noise fingerprint controls are UNSUPPORTED on stock Chromium; local-product score excludes SaaS/cloud features by design.',
+    multiloginControlParityNote: 'Masked/noise fingerprint controls are UNSUPPORTED on stock Chromium and Chrome Stable. In AZWAH Chromium (opt-in per profile) most are proven in Windows CI on a GPU-less runner; the row stays PARTIAL until WebGPU, media/WebRTC, worker coverage and a real Windows client are verified. The score excludes SaaS/cloud features by design.',
   };
 }

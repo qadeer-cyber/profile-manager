@@ -6,6 +6,7 @@ import { useTheme } from '../hooks/useTheme.js';
 function UpdatesSettings({ request }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [installMsg, setInstallMsg] = useState('');
   const panel = useRef(null);
   useEffect(() => { if (request) panel.current?.scrollIntoView({ block: 'start' }); }, [request]);
   useEffect(() => {
@@ -25,32 +26,40 @@ function UpdatesSettings({ request }) {
     try { setState(await window.pm.checkUpdate()); }
     finally { setBusy(false); }
   }
+  const ready = transfer?.status === 'verified' && transfer.version === latest?.version;
+  async function install() {
+    setInstallMsg('');
+    try {
+      const r = await window.pm.installUpdate();
+      if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.');
+    } catch { setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.'); }
+  }
   return <section ref={panel} className="panel update-panel" id="updates">
     <h2>Updates</h2>
-    <p>Installed version {state.version} · {state.channel === 'beta' ? 'Beta' : 'Stable'} channel</p>
-    <p aria-live="polite">{status[state.status]}</p>
-    {state.checkedAt && <p>Last successful check {new Date(state.checkedAt).toLocaleString()}</p>}
+    <p>Version {state.version} · {state.channel === 'beta' ? 'Beta' : 'Stable'} channel · <span aria-live="polite">{status[state.status]}</span></p>
+    {state.checkedAt && <p className="muted">Checked {new Date(state.checkedAt).toLocaleString()}</p>}
     {state.status === 'available' && <div>
-      <h3>Version {latest.version}</h3>
-      <p>{new Date(latest.publishedAt).toLocaleDateString()} · {(latest.size / 1048576).toFixed(1)} MiB</p>
+      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {(latest.size / 1048576).toFixed(1)} MiB</span></h3>
       {latest.notes && <p className="update-notes">{latest.notes}</p>}
-      <p>Close AZWAH normally before running the installer. The official release page contains the download and release notes.</p>
-      <button disabled={transfer?.status === 'downloading' || (transfer?.status === 'verified' && transfer.version === latest.version)} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>Download update</button>
-      <button onClick={() => void window.pm.openUpdateRelease().catch(() => {})}>View release and download</button>
+      {ready
+        ? <div className="row">
+            <button className="primary" onClick={() => void install()}>Install and restart</button>
+            <button onClick={() => void window.pm.revealUpdate().catch(() => {})}>Show installer</button>
+          </div>
+        : <div className="row">
+            <button className="primary" disabled={transfer?.status === 'downloading'} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>Download update</button>
+            <button onClick={() => void window.pm.openUpdateRelease().catch(() => {})}>Release page</button>
+          </div>}
     </div>}
     {transfer?.status === 'downloading' && <div>
-      <label>Installer download <progress value={transfer.received} max={transfer.size} /></label>
-      <p>{transfer.received.toLocaleString()} of {transfer.size.toLocaleString()} bytes</p>
-      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Cancel download</button>
+      <label>Downloading <progress value={transfer.received} max={transfer.size} /></label>
+      <p className="muted">{(transfer.received / 1048576).toFixed(1)} of {(transfer.size / 1048576).toFixed(1)} MiB</p>
+      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Cancel</button>
     </div>}
-    {transfer?.status === 'cancelled' && <p>Download cancelled. You can restart it.</p>}
+    {transfer?.status === 'cancelled' && <p>Download cancelled.</p>}
     {transfer?.status === 'failed' && <p>Download failed or did not match the release checksum. Try again.</p>}
-    {transfer?.status === 'verified' && <div>
-      <p>Checksum verified · Version {transfer.version} · {transfer.size.toLocaleString()} bytes</p>
-      <p className="update-checksum">SHA-256 {transfer.sha256}</p>
-      <p>The current installer is unsigned. Windows trust prompts apply.</p>
-      <button onClick={() => void window.pm.revealUpdate().catch(() => {})}>Show verified installer</button>
-    </div>}
+    {ready && <p className="muted update-checksum">Checksum verified · SHA-256 {transfer.sha256}</p>}
+    {installMsg && <p role="alert">{installMsg}</p>}
     <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
   </section>;
 }
@@ -120,6 +129,11 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
       <label>Max running profiles at once (1–8)<input type="number" min={1} max={8} value={s.maxRunningProfiles ?? 4} onChange={e => setS({ ...s, maxRunningProfiles: Number(e.target.value) })} /></label>
       <label>Minimum free host memory guard (GiB, 0–4)<input type="number" min={0} max={4} value={s.minFreeMemoryGiB ?? 1} onChange={e => setS({ ...s, minFreeMemoryGiB: Number(e.target.value) })} /></label>
       <label>Max concurrent launches (1–4)<input type="number" min={1} max={4} value={s.maxConcurrentLaunches ?? 2} onChange={e => setS({ ...s, maxConcurrentLaunches: Number(e.target.value) })} /></label>
+      <label>Re-test proxies that profiles use
+        <select value={s.proxyHealthIntervalMinutes ?? 0} onChange={e => setS({ ...s, proxyHealthIntervalMinutes: Number(e.target.value) })}>
+          <option value={0}>Never (test by hand)</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option>
+        </select></label>
+      <p className="muted">Each test is a small request through the proxy, so it uses a little of a metered plan. A proxy that fails is marked in the profile table and Strict profiles will not launch on it.</p>
       <p className="muted">Latitude 5480 / 8 GiB defaults: 4 running profiles, 1 GiB free-memory guard, 2 parallel launches.</p>
     </section>
     <AutomationDriversPanel toast={toast} settings={s} onSettingsChange={setS} />

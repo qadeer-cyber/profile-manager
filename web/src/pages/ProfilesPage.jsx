@@ -11,11 +11,17 @@ import { Icon } from '../components/Icon.jsx';
 import { ProfileRow } from '../components/ProfileRow.jsx';
 import { RowActionsMenu } from '../components/RowActionsMenu.jsx';
 import { ProfileDetailsDialog } from '../components/ProfileDetailsDialog.jsx';
+import { BulkCreateDialog } from '../components/BulkCreateDialog.jsx';
+import { GetStarted } from '../components/GetStarted.jsx';
+import { MacLookupDialog } from '../components/MacLookupDialog.jsx';
+import { onboardingSteps, guideVisible, readDismissed, writeDismissed } from '../lib/onboarding.js';
 import { useSelection } from '../hooks/useSelection.js';
 import { useElementWidth } from '../hooks/useElementWidth.js';
 import { useProxyLibrary } from '../hooks/useProxyLibrary.js';
 import { rowStatus, plural, runAll } from '../lib.js';
 import { assignableLibraryProxies, switchProfileProxy } from '../lib/proxySwitch.js';
+import { SCOPE_STATUS, SCOPE_LABEL } from '../lib/fleet.js';
+import { runProxyTests, batchSummary } from '../lib/proxyBatch.js';
 
 const COLUMN_DEFS = [['status', 'Status'], ['name', 'Profile name'], ['engine', 'Engine'], ['storage', 'Storage'], ['folder', 'Folder'], ['proxy', 'Proxy'], ['notes', 'Notes'], ['tags', 'Tags'], ['lastused', 'Last used']];
 const DEFAULT_COLUMNS = Object.fromEntries(COLUMN_DEFS.map(([key]) => [key, true]));
@@ -25,8 +31,10 @@ function loadTablePrefs() {
   try { return JSON.parse(localStorage.getItem('pm.profileTable') || '{}'); } catch { return {}; }
 }
 
-export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFilter = '', onWorkspaceFilterChange, scope = 'all' }) {
+export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFilter = '', onWorkspaceFilterChange, scope = 'all', browser = null, goto = () => {} }) {
   const toast = useToast();
+  const [guideDismissed, setGuideDismissed] = useState(readDismissed);
+  const [guideForced, setGuideForced] = useState(false);
   const [list, setList] = useState([]), [loaded, setLoaded] = useState(false), [loadError, setLoadError] = useState('');
   const [q, setQ] = useState(''), [tag, setTag] = useState(''), [status, setStatus] = useState(''), [proxy, setProxy] = useState(''), [browserEngine, setBrowserEngine] = useState(''), [workspaceId, setWorkspaceId] = useState('');
   const [sort, setSort] = useState({ k: 'updated_at', dir: -1 });
@@ -44,7 +52,7 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
   useEffect(() => { if (workspaceFilter !== workspaceId) setWorkspaceId(workspaceFilter || ''); }, [workspaceFilter]);
   useEffect(() => { setPage(1); }, [scope, folder, workspaceId]);
   useEffect(() => { localStorage.setItem('pm.profileTable', JSON.stringify({ columns, pageSize })); }, [columns, pageSize]);
-  const effectiveStatus = scope === 'running' ? 'running' : status;
+  const effectiveStatus = SCOPE_STATUS[scope] || status;
   const serverSort = sort.k === 'lastused' ? 'last_launched_at' : sort.k;
   const load = useCallback(async () => {
     const mine = ++loadGen.current;
@@ -196,6 +204,7 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
     edit: () => setDialog({ kind: 'edit', data: toForm(p) }),
     automation: () => setDialog({ kind: 'automation', data: p }),
     proxy: () => setDialog({ kind: 'proxy-switch', data: p }),
+    testProxy: () => testProxies([p]),
     storage: () => setDialog({ kind: 'storage', data: p }),
     export: () => setDialog({ kind: 'portable', data: p }),
     clone: () => clone(p),
@@ -208,16 +217,43 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
   // Below this card width the less-used selection actions move into the toolbar's overflow menu
   // (same accessible names) so the toolbar stays on one line instead of clipping the search field.
   const narrow = cardWidth < 960;
+  const guideShown = guideVisible(onboardingSteps({ browser, meta }), { dismissed: guideDismissed, forced: guideForced });
   const restartOne = () => act(one.id, `Restarted ${one.name}`, async () => { await api(`/api/profiles/${one.id}/stop`, { method: 'POST' }); await api(`/api/profiles/${one.id}/launch`, { method: 'POST' }); });
+  // Tests the assigned proxies (each distinct proxy once) and stores the result, so the fleet view shows which failed.
+  const testProxies = async list => {
+    const ids = [...new Set(list.map(x => x.proxyId).filter(Boolean))];
+    if (!ids.length) return toast('The selected profiles have no proxy to test', 'info');
+    setBulkBusy(true);
+    try {
+      const r = await runProxyTests(ids, id => api(`/api/proxies/${id}/test`, { method: 'POST' }), { concurrency: 5 });
+      toast(batchSummary(r), r.failed.length ? 'error' : 'success');
+    } catch (e) { toast(e.message, 'error'); }
+    setBulkBusy(false); load(); reloadMeta();
+  };
+  // Every distinct proxy assigned to any profile (the table shows one page, so ask the server for all of them).
+  const testAllAssigned = async () => {
+    try {
+      const all = await api('/api/profile-table?pageSize=100&status=&proxy=assigned');
+      const pages = Math.max(1, Math.ceil((all.total || 0) / 100));
+      let items = all.items || [];
+      for (let page = 2; page <= pages; page++) items = items.concat((await api(`/api/profile-table?pageSize=100&proxy=assigned&page=${page}`)).items || []);
+      await testProxies(items);
+    } catch (e) { toast(e.message, 'error'); }
+  };
   const lowPriorityActions = [
     { key: 'restart', label: 'Restart selected', ariaLabel: 'Restart selected', icon: 'refresh', disabled: !one?.running || bulkBusy, onSelect: restartOne },
     { key: 'proxy', label: 'Proxy for selected', ariaLabel: 'Proxy for selected', icon: 'proxies', disabled: !selected.length || bulkBusy, onSelect: () => setDialog({ kind: 'bulk-proxy' }) },
+    { key: 'test-proxies', label: 'Test proxies of selected', ariaLabel: 'Test proxies of selected', icon: 'proxies', disabled: !selected.some(x => x.proxyId) || bulkBusy, onSelect: () => testProxies(selected) },
+    { key: 'test-all-proxies', label: 'Test proxies of all profiles', ariaLabel: 'Test proxies of all profiles', icon: 'proxies', disabled: bulkBusy || !(meta.proxyCount > 0), title: 'Tests each distinct proxy assigned to any profile', onSelect: () => testAllAssigned() },
     { key: 'export', label: 'Export selected', ariaLabel: 'Export selected', icon: 'download', disabled: !one || one.running, onSelect: () => setDialog({ kind: 'portable', data: one }) },
     { key: 'dup', label: 'Duplicate selected', ariaLabel: 'Duplicate selected', icon: 'copy', disabled: !one || busy[one?.id], onSelect: () => clone(one) },
     { key: 'clone', label: 'Clone selected settings', ariaLabel: 'Clone selected settings', icon: 'templates', disabled: !selected.length || bulkBusy, onSelect: () => serverBulk('Cloned settings for', { action: 'clone', ids: selected.map(p => p.id) }) },
   ];
   return <>
     {dialog?.kind === 'portable' && <PortableExportDialog profile={dialog.data} busy={!!busy[dialog.data.id]} onClose={() => setDialog(null)} onExport={options => exportPortable(dialog.data, options)} />}
+    {guideShown && <GetStarted browser={browser} meta={meta}
+      onDismiss={() => { writeDismissed(true); setGuideDismissed(true); setGuideForced(false); }}
+      onAction={action => action === 'create' ? newProfile() : action === 'quick' ? quickProfile() : action === 'bulk' ? setDialog({ kind: 'bulk-create' }) : goto(action === 'proxies' ? 'proxies' : 'diagnostics')} />}
     <section ref={cardRef} className="profile-card" aria-label="Profiles table">
     <div className="toolbar profile-toolbar" role="toolbar" aria-label="Profile actions">
       <div className="split-btn">
@@ -225,6 +261,7 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
         <RowActionsMenu label="More ways to create" icon="down" buttonClassName="primary split-caret" items={[
           { key: 'new', label: 'New profile', icon: 'plus', onSelect: newProfile },
           { key: 'quick', label: 'Quick profile', icon: 'bolt', onSelect: quickProfile },
+          { key: 'bulk-create', label: 'Bulk create from proxy list…', icon: 'plus', onSelect: () => setDialog({ kind: 'bulk-create' }) },
           { key: 'import', label: 'Import profiles (CSV / JSON)', icon: 'upload', onSelect: () => setDialog({ kind: 'import' }) },
         ]} />
       </div>
@@ -246,6 +283,7 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
           { key: 'sync', label: 'Synchronize selected…', ariaLabel: 'Synchronize selected', icon: 'bolt', separatorBefore: narrow,
             disabled: selected.filter(p => p.running).length < 2, title: 'Select at least two running profiles', onSelect: () => setDialog({ kind: 'sync' }) },
           { key: 'import', label: 'Import profiles', icon: 'upload', onSelect: () => setDialog({ kind: 'import' }) },
+          { key: 'mac-lookup', label: 'Find profile by MAC address…', icon: 'search', onSelect: () => setDialog({ kind: 'mac-lookup' }) },
           { key: 'refresh', label: 'Refresh list', icon: 'refresh', onSelect: () => { load(); reloadMeta(); } },
           { key: 'filters', label: showFilters ? 'Hide filters' : 'Show filters', icon: 'filter', onSelect: () => setFiltersOpen(v => !v) },
         ]} />
@@ -256,7 +294,7 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
       <button type="button" className="tool" aria-label="Refresh profiles" title="Refresh" onClick={() => { load(); reloadMeta(); }}><Icon name="refresh" size={16} /></button>
     </div>
     {showFilters && <div className="toolbar filters" role="group" aria-label="Filters">
-      <select value={effectiveStatus} disabled={scope === 'running'} onChange={e => { setStatus(e.target.value); setPage(1); }} aria-label="Status filter"><option value="">Any status</option><option value="running">Running</option><option value="stopped">Stopped</option><option value="error">Error</option></select>
+      <select value={effectiveStatus} disabled={Boolean(SCOPE_STATUS[scope])} onChange={e => { setStatus(e.target.value); setPage(1); }} aria-label="Status filter"><option value="">Any status</option><option value="running">Running</option><option value="stopped">Stopped</option><option value="error">Error</option><option value="proxy_failed">Proxy failed its last test</option></select>
       <select value={tag} onChange={e => { setTag(e.target.value); setPage(1); }} aria-label="Tag filter"><option value="">All tags</option>{meta.tags.map(t => <option key={t}>{t}</option>)}</select>
       <select value={proxy} onChange={e => { setProxy(e.target.value); setPage(1); }} aria-label="Proxy filter"><option value="">Any proxy</option><option value="none">Direct</option><option value="assigned">Assigned proxy</option></select>
       <select value={browserEngine} onChange={e => { setBrowserEngine(e.target.value); setPage(1); }} aria-label="Browser engine filter"><option value="">Any engine</option><option value="chromium">Chromium</option><option value="firefox">Firefox</option></select>
@@ -295,10 +333,16 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
       <th className="col-actions"><button type="button" className="icon-btn" aria-label="Columns" title="Choose columns" aria-expanded={columnsOpen} onClick={() => setColumnsOpen(v => !v)}><Icon name="columns" size={17} /></button></th></tr></thead><tbody>
       {rows.map(p => <ProfileRow key={p.id} p={p} st={rowStatus(p, busy[p.id])} columns={columns} selected={S.sel.has(p.id)} busy={!!busy[p.id]} onToggle={() => S.toggle(p.id)} on={rowHandlers(p)} />)}
       {!loaded && !rows.length && <tr><td colSpan={shown.length + 4} className="empty" aria-busy="true">Loading profiles…</td></tr>}
-      {loaded && !rows.length && <tr><td colSpan={shown.length + 4} className="empty">{total || q || tag || status || proxy ? 'No profiles match these filters.' : <>No profiles yet. <button className="link" onClick={() => setDialog({ kind: 'edit', data: emptyForm })}>Create your first profile</button></>}</td></tr>}
+      {loaded && !rows.length && <tr><td colSpan={shown.length + 4} className="empty">{total || q || tag || status || proxy ? 'No profiles match these filters.' : <>No profiles yet.
+          {!guideShown && <div className="empty-actions">
+            <button className="primary" onClick={newProfile}>Create your first profile</button>
+            <button onClick={quickProfile}>Quick profile</button>
+            <button onClick={() => setDialog({ kind: 'bulk-create' })}>Bulk create from proxy list</button>
+            {!guideShown && <button className="link" onClick={() => { writeDismissed(false); setGuideDismissed(false); setGuideForced(true); }}>Show the setup guide</button>}
+          </div>}</>}</td></tr>}
     </tbody></table></div>
     <div className="pager">
-      <span className="pager-info" title="Current scope"><Icon name="info" size={15} /> {scope === 'running' ? 'Running' : scope === 'favorites' ? 'Favorites' : folder === '__all' ? 'All profiles' : folder || 'No folder'} · {plural(total, 'profile')} · {meta.running.length} running</span>
+      <span className="pager-info" title="Current scope"><Icon name="info" size={15} /> {SCOPE_LABEL[scope] || (folder === '__all' ? 'All profiles' : folder || 'No folder')} · {plural(total, 'profile')} · {meta.running.length} running</span>
       <span className="pager-spacer" />
       <span className="muted">Rows per page</span><select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="Page size"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
       <span className="muted">{from}–{to} of {total}</span>
@@ -323,6 +367,8 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
     {dialog?.kind === 'proxy-switch' && <ProfileProxySwitch profile={dialog.data} onClose={() => setDialog(null)} onDone={() => { load(); reloadMeta(); }} />}
     {dialog?.kind === 'automation' && <ProfileAutomationDialog profile={dialog.data} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'sync' && <SyncDialog profiles={selected.filter(p => p.running)} onClose={() => setDialog(null)} onStarted={() => { loadSync(); toast('Synchronization started', 'success'); }} />}
+    {dialog?.kind === 'mac-lookup' && <MacLookupDialog onClose={() => setDialog(null)} onOpen={async id => { try { setDialog({ kind: 'details', data: await api(`/api/profiles/${id}`) }); } catch (e) { toast(e.message, 'error'); } }} />}
+    {dialog?.kind === 'bulk-create' && <BulkCreateDialog folders={meta.folders} onClose={() => setDialog(null)} onDone={() => { load(); reloadMeta(); }} />}
     {dialog?.kind === 'import' && <ImportProfiles onClose={() => setDialog(null)} onDone={() => { load(); reloadMeta(); }} />}
     {dialog?.kind === 'template' && <SaveTemplateDialog profile={dialog.data} onClose={() => setDialog(null)} toast={toast} />}
   </>;
