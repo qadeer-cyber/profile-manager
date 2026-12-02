@@ -1,0 +1,62 @@
+/* Calm theme: the premium layout with soft, low-contrast colours. No glows, neon gradients, gold rims or the
+   swirl/mountain background, so long sessions are easy on the eyes. Loaded after premium.css and overrides only colour. */
+:root:not([data-theme=dark]) .app.shell,[data-theme=light] .app.shell{
+  --bg:#f3f4f2;--surface:#fbfbfa;--surface-2:#f6f6f4;--hover:#ecedea;
+  --border:#dfe1dc;--border-strong:#c9ccc5;
+  --text:#2b2f33;--text-2:#555b61;--text-3:#757b81;
+  --accent:#4d6f8f;--accent-hover:#41607d;--accent-soft:#e6ecf1;--accent-text:#3a5671;
+  --ok:#4f8a6b;--ok-soft:#e5f0e9;--live:#4f8a6b;--warn:#a87b2f;--warn-soft:#f6eedd;--bad:#b05a4f;--bad-soft:#f6e6e3;
+  --rail:#eceeea;--rail-2:#e1e5e3;--rail-text:#4a5056;--rail-strong:#25292d;--rail-line:#d9dcd6;
+  --glass:#fbfbfa;--glass-strong:#ffffff;--glass-line:#e2e4df;
+  --glow:0 1px 2px rgba(30,35,40,.05);
+  --page-bg:#f3f4f2;--hero-bg:#e9ecea;--card-bg:#ffffff;--card-line:#e2e4df;
+  --calm-hero-text:#2b2f33;--calm-hero-sub:#5b6167;--calm-card-text:#2b2f33;--calm-card-sub:#626970;
+}
+[data-theme=dark] .app.shell{
+  --bg:#1e2124;--surface:#25292c;--surface-2:#222528;--hover:#2d3135;
+  --border:#363a3e;--border-strong:#464b50;
+  --text:#d9dcdf;--text-2:#aeb3b8;--text-3:#8e9499;
+  --accent:#7d9bb8;--accent-hover:#8eaac5;--accent-soft:#2c3640;--accent-text:#b7cadc;
+  --ok:#7fb196;--ok-soft:#24332b;--live:#7fb196;--warn:#cfa760;--warn-soft:#3a3222;--bad:#d58b80;--bad-soft:#3d2a28;
+  --rail:#212427;--rail-2:#2b3034;--rail-text:#b3b8bd;--rail-strong:#e4e7ea;--rail-line:#33373b;
+  --glass:#25292c;--glass-strong:#282c30;--glass-line:#363a3e;
+  --glow:0 1px 2px rgba(0,0,0,.25);
+  --page-bg:#1e2124;--hero-bg:#25292c;--card-bg:#2a2e32;--card-line:#3a3f44;
+  --calm-hero-text:#e1e4e7;--calm-hero-sub:#a9aeb3;--calm-card-text:#dfe2e5;--calm-card-sub:#a3a9ae;
+}
+.app.shell{background:var(--page-bg)}
+.app.shell::before,.app.shell .hero-text::before{display:none}
+.app.shell .crown,.app.shell .hero-art,.app.shell .stat-spark .spark{filter:none}
+.app.shell .brand .logo{background:var(--accent-soft);border:1px solid var(--border);box-shadow:none}
+.app.shell :is(.top-live,.top-chips,.top-meta .seg,.panel,.card,.profile-card){background:var(--glass);border-color:var(--glass-line);box-shadow:var(--glow);backdrop-filter:none}
+.app.shell .top-live .live-dot{background:var(--ok);box-shadow:none}
+.app.shell .top-edition{background:var(--surface);border:1px solid var(--border);box-shadow:none}
+.app.shell .top-meta .seg button.sel{background:var(--accent-soft);color:var(--accent-text);box-shadow:none}
+.app.shell .side{background:var(--rail);border:1px solid var(--rail-line);box-shadow:none;backdrop-filter:none;color:var(--rail-text)}
+.app.shell .side-section{color:var(--text-3)}
+.app.shell .side .nav{color:var(--rail-text)}
+.app.shell .side .nav:hover{background:var(--hover);color:var(--rail-strong)}
+.app.shell .side .nav.sel,[data-theme=dark] .app.shell .side .nav.sel{background:var(--rail-2);color:var(--rail-strong);box-shadow:inset 3px 0 var(--accent)}
+.app.shell .side .nav .count{background:var(--surface);color:var(--text-2)}
+.app.shell .side .folder-tools input{background:var(--surface)}
+.app.shell .hero{background:var(--hero-bg);border:1px solid var(--border);box-shadow:none}
+.app.shell .hero-text h1{color:var(--calm-hero-text);text-shadow:none}
+.app.shell .hero-text p{color:var(--calm-hero-sub)}
+.app.shell .stat-card{background:var(--card-bg);border:1px solid var(--card-line);box-shadow:var(--glow);color:var(--calm-card-text);backdrop-filter:none}
+.app.shell button.stat-card:hover{background:var(--hover)}
+.app.shell .stat-icon,.app.shell .stat-icon.run{background:var(--accent-soft);color:var(--accent-text);box-shadow:none}
+.app.shell .stat-text strong{color:var(--calm-card-text)}
+.app.shell .stat-text span,.app.shell .stat-caption{color:var(--calm-card-sub)}
+.app.shell .hero-chip{background:var(--surface);border:1px solid var(--border);color:var(--text)}
+.app.shell .hero-chip.err strong{color:var(--bad)}.app.shell .hero-chip.proxy strong{color:var(--warn)}
+.app.shell .profile-card .profile-toolbar,.app.shell .profile-card .table-wrap,.app.shell .profile-card .pager .pager-info{background:var(--glass-strong);border-color:var(--glass-line);box-shadow:none}
+.app.shell .profile-toolbar .split-btn>.primary,.app.shell .profile-toolbar .split-caret,.app.shell .primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
+.app.shell .profiles .run-btn{background:var(--accent-soft);color:var(--accent-text);box-shadow:none}
+.app.shell .profiles .run-btn.stop{background:var(--bad-soft);color:var(--bad);box-shadow:none}
+.app.shell .profiles tbody tr{background:transparent;box-shadow:none}
+.app.shell .profiles tbody tr:hover{background:var(--hover)}
+.app.shell .status{box-shadow:none}
+.app.shell .profile-scopes,.app.shell .profile-scopes summary{background:var(--surface);border-color:var(--border);box-shadow:none}
+.app.shell .profile-scopes summary{color:var(--text)}
+[data-theme=dark] .app.shell :is(.primary,.profile-toolbar .split-btn>.primary,.profile-toolbar .split-caret){background:#5f7f9e;border-color:#5f7f9e;color:#fff}
+[data-theme=dark] .app.shell :is(.primary,.profile-toolbar .split-btn>.primary):hover{background:#6c8cab}
