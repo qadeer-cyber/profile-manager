@@ -802,7 +802,9 @@ export function lifecycleReport() {
   try {
     for (const { id } of db.prepare('SELECT id FROM profiles').all()) {
       let dir; try { dir = userDataDir(id); } catch { continue; }
-      const lines = nativeCrashLines(path.join(dir, 'azwah-native'));
+      let nativeDir = null;
+      try { nativeDir = fs.readdirSync(dir).find(n => /^azwah-native(-[0-9a-f]{8})?$/.test(n)); } catch {}
+      const lines = nativeDir ? nativeCrashLines(path.join(dir, nativeDir)) : [];
       if (lines.length) browserCrashes.push({ profileId: id, lines });
     }
   } catch {}
