@@ -216,6 +216,9 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     checkCancelled();
     if (!assignmentCurrent()) throw error('The assigned proxy changed during native launch.', 'PROXY_BROWSER_IDENTITY_FAILED');
     const args = [`--user-data-dir=${nativeDir}`, '--no-first-run', '--no-default-browser-check', ...NATIVE_LOG_ARGS];
+    // Each window's title (taskbar hover, Alt+Tab) starts with the profile name, so profiles are easy to tell apart.
+    const windowName = String(profile.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80);
+    if (windowName) args.push(`--window-name=${windowName}`);
     // Opt-in canvas readback protection: a new secret per launch, so values are stable within a site for this
     // session and differ between sites, profiles and launches (docs/privacy-threat-model.md).
     // Seeds are persistent per profile (and fingerprint generation): the same fingerprint on every launch, a new one only on request.
