@@ -90,6 +90,10 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $stage
           node scripts/native-artifact.mjs verify $stage (Join-Path $stage 'AZWAH-NATIVE-MANIFEST.json')
           if ($LASTEXITCODE -ne 0) { throw 'AZWAH Chromium manifest verification failed.' }
+          # Only a shipping build goes to users: DCHECKs make pages slower and crash on Chromium's own debug checks
+          # (seen on Shopify admin with the beta.3/beta.4 build: layout_grid.cc DCHECK failed).
+          $nativeManifest = Get-Content -Raw (Join-Path $stage 'AZWAH-NATIVE-MANIFEST.json') | ConvertFrom-Json
+          if ($nativeManifest.dchecks -ne 'off') { throw "AZWAH Chromium is not a shipping build (dchecks=$($nativeManifest.dchecks))." }
           node scripts/verify-native-release-stage.mjs (Resolve-Path $stage).Path
           if ($LASTEXITCODE -ne 0) { throw 'AZWAH Chromium provenance verification failed.' }
           "AZWAH_CHROMIUM_ARCHIVE_SHA256=$hash" | Add-Content $env:GITHUB_ENV

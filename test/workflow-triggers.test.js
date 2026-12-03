@@ -90,3 +90,8 @@ test('the source excerpt workflow starts only on its tag or a manual dispatch', 
   const job = text.slice(text.indexOf('  excerpt:'));
   assert.ok(job.includes("contains(github.event.head_commit.message, '[" + "chromium-source-excerpt]')"), 'tag gate');
 });
+
+test('the installer refuses an AZWAH Chromium build with DCHECKs on', () => {
+  const text = fs.readFileSync(path.join(fileURLToPath(dir), 'azwah-ultimate-stable-chrome.yml'), 'utf8');
+  assert.match(text, /if \(\$nativeManifest\.dchecks -ne 'off'\) \{ throw/);
+});
