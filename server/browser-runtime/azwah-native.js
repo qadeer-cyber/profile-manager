@@ -307,7 +307,16 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
       try {
         if (!assignmentCurrent()) throw error('The assigned proxy changed.');
         if (location && Date.now() - lastProbe >= 30000) {
-          const current = await resolveLocation();
+          // A check that cannot finish (internet down, proxy briefly unreachable, lookup service slow) is not a reason
+          // to close the browser: all its traffic goes through the relay and the proxy, never direct, so nothing leaks
+          // while the network is down. The check is tried again later. Only a proxy reassignment or a CONFIRMED change of
+          // the exit identity (a successful check with a different IP/timezone/location) closes or restarts the browser.
+          let current;
+          try { current = await resolveLocation(); } catch {
+            lastProbe = Date.now();
+            if (!invalidated) monitor = setTimeout(recheck, 1000).unref();
+            return;
+          }
           if (invalidated) return;
           if (!assignmentCurrent()) throw error('The assigned proxy changed.');
           rotation = ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(key => current[key] !== location[key]);
