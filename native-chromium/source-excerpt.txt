@@ -1,3 +1,3 @@
-chrome/browser/shell_integration_win.cc
-chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
-chrome/browser/ui/views/frame/browser_window_property_manager_win.h
+components/performance_manager/public/user_tuning/prefs.h
+components/performance_manager/user_tuning/prefs.cc
+chrome/browser/performance_manager/public/user_tuning/user_tuning_utils.h
