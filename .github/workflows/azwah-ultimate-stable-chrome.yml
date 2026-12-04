@@ -24,7 +24,7 @@ jobs:
       # Current installers (A and the update-test B) carry AZWAH Chromium; the rebuilt old baseline ignores this.
       AZWAH_INCLUDE_NATIVE_CHROMIUM: '1'
       # Chain run whose verified AZWAH Chromium archive a push build packages (manual dispatch can name another).
-      NATIVE_RUN: '46653195394'
+      NATIVE_RUN: '47203160219'
     steps:
       - uses: actions/checkout@v4
         with:

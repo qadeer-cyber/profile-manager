@@ -9,7 +9,7 @@ on:
       native_run_id:
         description: 'Chromium chain run whose AZWAH Chromium archive is probed'
         required: false
-        default: '46653195394'
+        default: '47203160219'
 permissions:
   contents: read
   actions: read
@@ -24,7 +24,7 @@ jobs:
         gpu: ['default', 'swiftshader']
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      NATIVE_RUN: '46653195394'
+      NATIVE_RUN: '47203160219'
     steps:
       - uses: actions/checkout@v4
         with:
