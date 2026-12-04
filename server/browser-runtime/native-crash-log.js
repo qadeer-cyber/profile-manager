@@ -32,3 +32,30 @@ export function nativeCrashLines(nativeDir, maxBytes = 512 * 1024) {
   } catch { return []; }
   return [...new Set(text.split(/\r?\n/).filter(l => CRASH.test(l)).map(scrubCrashLine))].slice(-20);
 }
+
+// Follows chrome_debug.log from where it ended when the profile started, so only crashes of this session are reported.
+// poll() returns the new scrubbed crash lines since the last poll (each line once per poll, at most 5).
+export function crashLogFollower(nativeDir, { maxBytes = 512 * 1024 } = {}) {
+  const file = path.join(nativeDir, 'chrome_debug.log');
+  const sizeOf = () => { try { return fs.statSync(file).size; } catch { return 0; } };
+  let offset = sizeOf();
+  return {
+    poll() {
+      const size = sizeOf();
+      if (size < offset) offset = 0; // the browser started a new log
+      if (size === offset) return [];
+      const start = Math.max(offset, size - maxBytes);
+      let text = '';
+      try {
+        const fd = fs.openSync(file, 'r');
+        try {
+          const buffer = Buffer.alloc(size - start);
+          fs.readSync(fd, buffer, 0, buffer.length, start);
+          text = buffer.toString('utf8');
+        } finally { fs.closeSync(fd); }
+      } catch { return []; }
+      offset = size;
+      return [...new Set(text.split(/\r?\n/).filter(l => CRASH.test(l)).map(scrubCrashLine))].slice(0, 5);
+    },
+  };
+}

@@ -15,6 +15,7 @@ import { nativeIdentityArgs, nativeIdentityFor, noiseSeedsFor } from './native-i
 import { chromiumPolicyArgs } from '../webrtc-policy.js';
 import { strictPreconditions } from '../protection-presets.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
+import { applyMemorySaver } from './memory-saver.js';
 
 // Windows groups taskbar buttons by AppUserModelID, which Chromium derives from the user-data-dir folder NAME. A shared
 // name ('azwah-native') put every profile under one taskbar icon, so each profile's folder carries its own id. An existing
@@ -256,6 +257,8 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     args.push(...webrtcArgs);
     const webrtcMode = webrtcArgs[0]?.split('=')[1];
     if (webrtcMode) applyWebRtcPreference(nativeDir, webrtcMode);
+    // Memory Saver: written only when the profile has the setting (new profiles get it on); see memory-saver.js.
+    applyMemorySaver(nativeDir, profile.advancedSettings?.experimental?.memorySaver);
     if (opts.url) {
       const url = new URL(opts.url);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw error('Enter an HTTP or HTTPS website URL.');
