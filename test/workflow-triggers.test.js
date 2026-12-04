@@ -94,4 +94,5 @@ test('the source excerpt workflow starts only on its tag or a manual dispatch', 
 test('the installer refuses an AZWAH Chromium build with DCHECKs on', () => {
   const text = fs.readFileSync(path.join(fileURLToPath(dir), 'azwah-ultimate-stable-chrome.yml'), 'utf8');
   assert.match(text, /if \(\$nativeManifest\.dchecks -ne 'off'\) \{ throw/);
+  assert.match(text, /nativeManifest = Get-Content -Raw \(Join-Path \$stage 'BASELINE-MANIFEST\.json'\)/);
 });
