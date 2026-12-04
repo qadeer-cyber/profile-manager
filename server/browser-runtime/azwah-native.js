@@ -16,6 +16,25 @@ import { chromiumPolicyArgs } from '../webrtc-policy.js';
 import { strictPreconditions } from '../protection-presets.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
 
+// Windows groups taskbar buttons by AppUserModelID, which Chromium derives from the user-data-dir folder NAME. A shared
+// name ('azwah-native') put every profile under one taskbar icon, so each profile's folder carries its own id. An existing
+// folder (the old name, or one copied from another profile) is renamed in place, never copied: the same files, cookies
+// and logins. If the rename fails (for example a file is still locked) the folder keeps working under its current name.
+const NATIVE_DIR = /^azwah-native(-[0-9a-f]{8})?$/;
+export function nativeDirFor(dir, profileId) {
+  const tag = createHash('sha256').update(String(profileId)).digest('hex').slice(0, 8);
+  const wanted = path.join(dir, `azwah-native-${tag}`);
+  if (fs.existsSync(wanted)) return wanted;
+  let existing = [];
+  try { existing = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && NATIVE_DIR.test(e.name)).map(e => e.name); } catch {}
+  if (existing.length === 1) {
+    const current = path.join(dir, existing[0]);
+    try { fs.renameSync(current, wanted); return wanted; } catch { return current; }
+  }
+  if (existing.includes('azwah-native')) return path.join(dir, 'azwah-native');
+  return wanted;
+}
+
 export const RECEIPT_NOT_READY = new Set(['ENOENT', 'EBUSY', 'EPERM', 'EACCES']);
 const error = (message, code = 'AZWAH_NATIVE_UNAVAILABLE') =>
   Object.assign(new Error(message), { status: 409, code });
@@ -172,7 +191,7 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
   if (isPackaged()) await ensureSandboxAccess(path.dirname(exe));
   checkCancelled();
 
-  const nativeDir = path.join(dir, 'azwah-native');
+  const nativeDir = nativeDirFor(dir, profile.id);
   fs.mkdirSync(nativeDir, { recursive: true });
   if (fs.lstatSync(nativeDir).isSymbolicLink()) throw error('Linked native Azwah storage is unsupported.');
   const receipt = path.join(nativeDir, `.ready-${randomUUID()}`);
@@ -216,6 +235,9 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     checkCancelled();
     if (!assignmentCurrent()) throw error('The assigned proxy changed during native launch.', 'PROXY_BROWSER_IDENTITY_FAILED');
     const args = [`--user-data-dir=${nativeDir}`, '--no-first-run', '--no-default-browser-check', ...NATIVE_LOG_ARGS];
+    // Each window's title (taskbar hover, Alt+Tab) starts with the profile name, so profiles are easy to tell apart.
+    const windowName = String(profile.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80);
+    if (windowName) args.push(`--window-name=${windowName}`);
     // Opt-in canvas readback protection: a new secret per launch, so values are stable within a site for this
     // session and differ between sites, profiles and launches (docs/privacy-threat-model.md).
     // Seeds are persistent per profile (and fingerprint generation): the same fingerprint on every launch, a new one only on request.

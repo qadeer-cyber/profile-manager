@@ -1,9 +1,3 @@
-third_party/blink/renderer/modules/mediastream/media_devices.cc
-third_party/blink/renderer/modules/speech/speech_synthesis.cc
-third_party/blink/renderer/modules/battery/battery_manager.cc
-third_party/blink/renderer/modules/battery/navigator_battery.cc
-third_party/blink/renderer/core/frame/navigator_do_not_track.cc
-third_party/blink/renderer/core/page/plugin_data.cc
-third_party/blink/renderer/modules/plugins/navigator_plugins.cc
-third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-third_party/blink/renderer/modules/webgl/webgl_shader_precision_format.cc
+chrome/browser/shell_integration_win.cc
+chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+chrome/browser/ui/views/frame/browser_window_property_manager_win.h

@@ -1,6 +1,7 @@
 // Part 4 qualification of AZWAH Chromium (the patched native browser) on Windows, run against the tested archive by
 // .github/workflows/azwah-native-live.yml. Synthetic data only; the proxy is a local authenticated fixture whose exit
 // is the runner's own network. Requires AZWAH_NATIVE_CHROMIUM_EXE / _SHA256 / _DLL_SHA256 for the archive under test.
+import { nativeDirFor } from '../server/browser-runtime/azwah-native.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -118,8 +119,8 @@ test('AZWAH Chromium: authenticated ' + PROTOCOL + ' proxy with proxy timezone, 
       'the patched browser confirmed the proxy exit IP and applied the proxy timezone (startup receipt)');
     console.log(`# proxy exit timezone ${location.timezone} (source ${location.source}); authenticated requests so far ${authenticated}`);
     assert.ok(authenticated > 0, 'browser traffic went through the authenticated proxy');
-    const dirA = path.join(userDataDir(proxied.id), 'azwah-native');
-    const dirB = path.join(userDataDir(direct.id), 'azwah-native');
+    const dirA = nativeDirFor(userDataDir(proxied.id), proxied.id);
+    const dirB = nativeDirFor(userDataDir(direct.id), direct.id);
     assert.notEqual(dirA, dirB);
     assert.ok(fs.existsSync(path.join(dirA, 'Default')) && fs.existsSync(path.join(dirB, 'Default')), 'each profile has its own browser data');
     await api('POST', `/profiles/${proxied.id}/stop`, null, 200);
