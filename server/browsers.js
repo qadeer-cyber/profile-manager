@@ -14,7 +14,7 @@ import { beginLaunchMetrics, finalizeLaunchMetrics, getLaunchMetrics, markBrowse
 import { runWithLaunchQueue, launchQueueState, pendingLaunchCount } from './launch-queue.js';
 export { pendingLaunchCount };
 import { hostResourceSample, profileResourceRows } from './resource-monitor.js';
-import { nativeCrashLines } from './browser-runtime/native-crash-log.js';
+import { nativeCrashLines, crashLogFollower } from './browser-runtime/native-crash-log.js';
 import { recoverySnapshot, sweepAbandonedLocks } from './crash-recovery.js';
 import { chromiumIdentity } from './chromium-identity.js';
 import { extensionLaunchPlan } from './extensions.js';
@@ -44,7 +44,7 @@ import { chooseLaunchUrls, readSavedTabs, snapshotTabUrls, writeSavedTabs } from
 import { buildProfileLaunchPlan } from './browser-runtime/launch-plan.js';
 import { launchNativeChromium } from './browser-runtime/native-chromium.js';
 import { verifyStableBrowserLocation } from './browser-runtime/chrome-stable.js';
-import { launchAzwahNative } from './browser-runtime/azwah-native.js';
+import { launchAzwahNative, nativeDirFor } from './browser-runtime/azwah-native.js';
 import { launchPrivacyEngine, PROXY_IDENTITY_EXIT, PROXY_IDENTITY_ERROR } from './browser-runtime/privacy-engine.js';
 import { buildFirefoxLaunchPlan, launchFirefoxNative, geckoUserDataDir } from './browser-runtime/firefox-launch.js';
 import { firefoxSessionStatus, borrowFirefoxSession, releaseFirefoxSession } from './firefox-session-manager.js';
@@ -98,6 +98,7 @@ export function automationLaunch(id) {
   return { id: entry.launchId, endpoint: `http://127.0.0.1:${port}` };
 }
 const httpErr = (status, msg, code) => Object.assign(new Error(msg), { status, code });
+const PAGE_CRASH_POLL_MS = 15_000;
 const emit = (type, id, extra = {}) => events.emit('event', { type, id, at: new Date().toISOString(), ...extra });
 const setStatus = (id, fields) => {
   const sets = Object.keys(fields).map(k => `${k}=@${k}`).join(',');
@@ -458,6 +459,23 @@ async function doLaunch(p, opts = {}) {
         proxyPreflight: launchPlan?.proxyPreflight || null,
       };
       captureTermination(entry, native.proc);
+      // An "Aw, Snap!" page crash leaves the browser running, so it is not a profile crash; AZWAH Chromium logs it as a
+      // FATAL/CHECK line. Those lines (scrubbed) are announced while the profile runs, so the owner sees it in the app.
+      if (azwahLaunch) {
+        try {
+          const follower = crashLogFollower(nativeDirFor(dir, p.id));
+          const watched = entry;
+          const timer = setInterval(() => {
+            if (live.get(p.id) !== watched) return clearInterval(timer);
+            const lines = follower.poll();
+            if (!lines.length) return;
+            watched.rendererCrashes = (watched.rendererCrashes || 0) + 1;
+            recordLifecycle({ kind: 'renderer-crash', id: p.id, lines });
+            emit('profile:page-crashed', p.id, { lines });
+          }, PAGE_CRASH_POLL_MS);
+          timer.unref?.();
+        } catch {}
+      }
       const owned = await browserOwnedByProfile(native.browserPid, dir);
       entry.processCorrelation = processCorrelation(native.spawnPid, native.browserPid, owned, []);
       readExit(entry);
@@ -802,7 +820,9 @@ export function lifecycleReport() {
   try {
     for (const { id } of db.prepare('SELECT id FROM profiles').all()) {
       let dir; try { dir = userDataDir(id); } catch { continue; }
-      const lines = nativeCrashLines(path.join(dir, 'azwah-native'));
+      let nativeDir = null;
+      try { nativeDir = fs.readdirSync(dir).find(n => /^azwah-native(-[0-9a-f]{8})?$/.test(n)); } catch {}
+      const lines = nativeDir ? nativeCrashLines(path.join(dir, nativeDir)) : [];
       if (lines.length) browserCrashes.push({ profileId: id, lines });
     }
   } catch {}

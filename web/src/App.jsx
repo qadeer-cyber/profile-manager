@@ -118,6 +118,7 @@ export function App() {
       if (e.id && !names.current[e.id]) { try { names.current[e.id] = (await api(`/api/profiles/${e.id}`)).name; } catch {} }
       e.name = names.current[e.id];
       setEventsLog(l => [...l.slice(-50), e]);
+      if (e.type === 'profile:page-crashed') toast(`${e.name || 'A profile'}: a page crashed ("Aw, Snap!"). Reload the tab; if it keeps happening, copy the lifecycle report from Diagnostics and send it.`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'profile:crashed') toast(`${e.name || 'A profile'}: ${crashSummary(e.error)}`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'browser:install' && e.state === 'done') { toast('Chromium installed', 'success'); setBrowserMissing(false); }
       if (e.type === 'browser:install' && e.state === 'failed') toast('Chromium download failed: ' + e.error, 'error');
