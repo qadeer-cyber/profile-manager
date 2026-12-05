@@ -131,6 +131,11 @@
 .overview-warnings { padding-left:20px; color:var(--text-2); overflow-wrap:anywhere; }
 .update-notes { white-space:pre-wrap; overflow-wrap:anywhere; }
 .update-checksum { overflow-wrap:anywhere; }
+.update-whatsnew ul { margin:4px 0 8px; padding-left:20px; }
+.update-whatsnew h4, .update-rollback h4 { margin:8px 0 2px; }
+.update-progress progress { width:100%; }
+.update-rollback { margin-top:12px; border-top:1px solid var(--border, #ddd); padding-top:8px; }
+.link-button { background:none; border:0; padding:0; color:var(--accent); text-decoration:underline; cursor:pointer; }
 @media (max-width: 1050px) { .top-destinations { display:none; } }
 
 /* License administration: a plain single column (it used to sit in the Settings two-column grid and was squeezed into the 180 px nav column). */
@@ -140,3 +145,5 @@
 .field-hint.bad { color: var(--bad); }
 .license-admin-page :is(button:disabled) { cursor: not-allowed; opacity: .55; }
 .license-admin-page input[aria-invalid="true"] { border-color: var(--bad); }
+.zoom-setting { margin-top:14px; }
+.zoom-setting > label { display:block; font-weight:600; margin-bottom:6px; }

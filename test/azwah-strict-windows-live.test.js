@@ -2,6 +2,7 @@
 // must be refused BEFORE any browser starts when a rule is broken, with every broken rule named, and must launch normally
 // when all rules hold. Needs a build with every protection (canvas, identity, audio/screen, fonts, ClientRects/hints,
 // media/WebRTC). Synthetic data; the proxy is a local authenticated fixture. Run by .github/workflows/azwah-native-live.yml.
+import { nativeDirFor } from '../server/browser-runtime/azwah-native.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -43,7 +44,7 @@ test('Strict protection: refused before launch when a rule is broken, launches w
     assert.equal(created.status, 201, `${name}: ${JSON.stringify(created.body)}`);
     return created.body;
   };
-  const nativeDir = id => path.join(userDataDir(id), 'azwah-native');
+  const nativeDir = id => nativeDirFor(userDataDir(id), id);
   try {
     await proxy.listen();
     server = await startServer({ port: 0, staticDir: null });

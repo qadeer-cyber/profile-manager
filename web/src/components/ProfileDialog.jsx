@@ -142,7 +142,10 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
       if (strict === 'on' && f.proxyMode === 'none') { setTab('proxy'); setFormError('Strict protection needs a proxy. Pick one on the Proxy tab or choose Standard.'); return toast('Strict protection needs a proxy', 'error'); }
       // New profiles start at generation 1, whose hardware identity is internally consistent; existing profiles keep theirs.
       const seedEpoch = nativeRuntime ? Math.max(isNewProfile ? 1 : 0, Math.min(1_000_000, Number(advanced.experimental?.seedEpoch) || 0)) : 0;
-      const advancedSettings = validateAdvancedSettings({ ...advanced, experimental: { canvasReadback, webglReadback: 'off', hardwareIdentity, audioReadback, strict, seedEpoch } });
+      // Memory Saver: new AZWAH Chromium profiles start with it on; an existing profile keeps what it has until the owner changes it.
+      const chosenSaver = advanced.experimental?.memorySaver;
+      const memorySaver = !nativeRuntime ? chosenSaver : (chosenSaver ?? (isNewProfile ? 'on' : undefined));
+      const advancedSettings = validateAdvancedSettings({ ...advanced, experimental: { canvasReadback, webglReadback: 'off', hardwareIdentity, audioReadback, strict, seedEpoch, ...(memorySaver && { memorySaver }) } });
       next = { ...f, browserSettings, webrtcSettings, advancedSettings };
     } catch (e) {
       const nextTab = e.code === 'INVALID_ADVANCED_SETTINGS' && e.tab === 'preferences' ? 'extra' : (e.code === 'INVALID_WEBRTC_SETTINGS' || e.code === 'INVALID_BROWSER_SETTINGS' || e.code === 'INVALID_ADVANCED_SETTINGS') ? 'fingerprint' : 'general';
@@ -238,6 +241,10 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
               checked={advanced.experimental?.audioReadback === 'prototype'}
               onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), audioReadback: e.target.checked ? 'prototype' : 'off', webglReadback: 'off' } })} /> Audio protection (experimental)</label>
             <p className="muted hint">Sites that read back generated audio get a tiny per-session change (inaudible), so the audio fingerprint differs between profiles and launches.</p>
+            <label className="check toggle"><input type="checkbox" role="switch" aria-label="Memory Saver"
+              checked={(advanced.experimental?.memorySaver ?? (isNewProfile ? 'on' : 'off')) === 'on'}
+              onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), memorySaver: e.target.checked ? 'on' : 'off' } })} /> Memory Saver</label>
+            <p className="muted hint">Tabs left in the background for a while are unloaded to free memory, and reload when you click them. Helps when several profiles are open on a laptop. Takes effect the next time the profile starts.</p>
           </>}
           {f.browserEngine !== 'firefox' && (advanced.runtime || 'compatibility') === 'compatibility' && <p className="muted hint">
             A new profile saved with Default uses AZWAH Chromium when this installation includes it (Chrome Stable for automation profiles or when it is missing). An existing profile with Default keeps Chrome Stable.
