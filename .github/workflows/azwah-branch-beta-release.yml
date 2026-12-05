@@ -85,25 +85,17 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.7 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.8 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Naya update khud background mein download hota hai; sirf "Install and restart" dabana hai
-          - Internet toot jaye to download wahin se dobara chalta hai, zero se nahi
-          - Download mein MB, speed aur baqi waqt dikhta hai
-          - Update ke baad pehle chalti profiles "Start them again" se dobara khulti hain
-          - Masla ho to pichhle version par wapas ja sakte hain (data mehfooz)
-          - Agle updates sirf badla hua hissa download karte hain (chhote updates)
+          - Ab har update sirf badla hua hissa download karega, poori 700+ MB file nahi (chhote updates)
+          - Yeh is liye ke installer apni ek copy khud rakh leta hai, chahe aap Setup.exe delete kar dein
 
-          - Updates download in the background after a check finds a newer version (can be turned off in Settings → Updates). Installing still needs one click.
-          - Interrupted downloads continue from the bytes already downloaded (also after restarting AZWAH); dropped connections are retried; progress shows MB, speed and time left.
-          - The install dialog names how many profiles are running; after the update AZWAH offers to start them again.
-          - Go back to the previous version from Settings → Updates (and offered automatically when a new version fails to start repeatedly), only while the database is unchanged. Tested in CI by installing Beta A over Beta B with profiles kept. The previous installer stays cached (about 1.5 GB in total).
-          - Delta updates: later updates download only the changed parts of the installer (beta.5 to beta.6 measured: 2.5 MB of 748 MB). The installer records where it ran from, so a copy installed by hand can keep a verified copy of its own installer for the first delta.
-          - The update from beta.6 to beta.7 is a full download (beta.6 has none of this).
-          - docs/release-check-10-min.md: a 10-minute check for a Windows 10/11 laptop after each release.
-          - Includes everything in beta.6. Updates from beta.6 with "Install and restart".
-          - Source: the files of commit 5caf64349872a3892f297036f4c9ce8c8d3398be (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - The installer now keeps a verified copy of itself in AZWAH's update cache at install time, so the next update is a small delta even if the downloaded Setup.exe is deleted. From this installer on, updates are reliably delta (only the changed parts download). The copy is best-effort: if it cannot be written, the install still succeeds and that one update falls back to a full download.
+          - This builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
+          - The update from beta.7 to beta.8 may still be a full download (beta.7 did not seed the cache); from beta.8 onward updates are small.
+          - Includes everything in beta.7. Updates from beta.7 with "Install and restart".
+          - Source: the files of commit __SRC__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
