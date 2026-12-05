@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('pm', {
   checkUpdate: () => ipcRenderer.invoke('pm:update-check'),
   openUpdateRelease: () => ipcRenderer.invoke('pm:update-open'),
   appInfo: () => ipcRenderer.invoke('pm:app-info'),
+  getZoom: () => ipcRenderer.invoke('pm:ui-zoom-get'),
+  setZoom: value => ipcRenderer.invoke('pm:ui-zoom-set', value),
   copyDeviceCode: () => ipcRenderer.invoke('pm:copy-device-code'),
   onEvent: cb => { const h = (_e, ev) => cb(ev); ipcRenderer.on('pm:event', h); return () => ipcRenderer.off('pm:event', h); },
 });

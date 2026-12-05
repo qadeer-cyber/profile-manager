@@ -145,3 +145,5 @@
 .field-hint.bad { color: var(--bad); }
 .license-admin-page :is(button:disabled) { cursor: not-allowed; opacity: .55; }
 .license-admin-page input[aria-invalid="true"] { border-color: var(--bad); }
+.zoom-setting { margin-top:14px; }
+.zoom-setting > label { display:block; font-weight:600; margin-bottom:6px; }

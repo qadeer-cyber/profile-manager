@@ -131,11 +131,39 @@ function createWindow() {
     else dialog.showErrorBox('Azwah Multi Browser', `The window crashed repeatedly (${d.reason}). Details: ${logFile}`);
   });
   win.webContents.on('unresponsive', () => logErr('renderer unresponsive'));
+  // UI zoom: the whole window renders at the saved factor (default 1.0). Re-applied on every load because a
+  // reload resets the zoom. Ctrl/Cmd with +, - or 0 adjusts it, like a browser tab.
+  win.webContents.on('did-finish-load', () => { try { win.webContents.setZoomFactor(readUiZoom()); } catch {} });
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    let next = null;
+    if (input.key === '=' || input.key === '+') next = readUiZoom() + 0.1;
+    else if (input.key === '-' || input.key === '_') next = readUiZoom() - 0.1;
+    else if (input.key === '0') next = 1;
+    if (next === null) return;
+    event.preventDefault();
+    const z = writeUiZoom(next);
+    try { win.webContents.setZoomFactor(z); } catch {}
+  });
   win.loadURL(backend.url);
   return win;
 }
 
+const UI_PREFS = () => path.join(userData, 'ui-prefs.json');
+const clampZoom = z => Math.min(1.5, Math.max(0.5, Math.round(z * 20) / 20));
+function readUiZoom() {
+  try { const z = Number(JSON.parse(fs.readFileSync(UI_PREFS(), 'utf8')).zoom); return clampZoom(Number.isFinite(z) ? z : 1); } catch { return 1; }
+}
+function writeUiZoom(z) {
+  const zoom = clampZoom(Number(z) || 1);
+  try { const prev = (() => { try { return JSON.parse(fs.readFileSync(UI_PREFS(), 'utf8')); } catch { return {}; } })();
+    fs.writeFileSync(UI_PREFS(), JSON.stringify({ ...prev, zoom })); } catch {}
+  return zoom;
+}
+
 ipcMain.on('pm:get-ui-token', e => { e.returnValue = uiToken; });
+ipcMain.handle('pm:ui-zoom-get', () => readUiZoom());
+ipcMain.handle('pm:ui-zoom-set', (_e, value) => { const z = writeUiZoom(value); try { win?.webContents.setZoomFactor(z); } catch {} return z; });
 ipcMain.handle('pm:open-data-dir', () => shell.openPath(process.env.PM_DATA_DIR));
 // Copy only this device's identity. Renderer callers cannot supply clipboard contents.
 ipcMain.handle('pm:copy-device-code', async event => {

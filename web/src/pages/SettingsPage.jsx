@@ -101,6 +101,21 @@ function UpdatesSettings({ request }) {
   </section>;
 }
 
+function ZoomSetting() {
+  const [zoom, setZoom] = useState(null);
+  useEffect(() => { window.pm?.getZoom?.().then(setZoom).catch(() => setZoom(1)); }, []);
+  if (zoom == null || !window.pm?.setZoom) return null;
+  const apply = async value => { const z = await window.pm.setZoom(value); setZoom(z); };
+  const pct = Math.round(zoom * 100);
+  return <div className="zoom-setting">
+    <label>Interface zoom</label>
+    <div className="seg" role="group" aria-label="Interface zoom">
+      {[80, 90, 100, 110, 125].map(p => <button key={p} type="button" className={pct === p ? 'sel' : ''} onClick={() => void apply(p / 100)}>{p}%</button>)}
+    </div>
+    <p className="muted">Makes the whole AZWAH window smaller or larger, like zoom in a browser tab. Shortcuts: Ctrl + minus, Ctrl + plus, Ctrl + 0 to reset. This does not change the browser profiles.</p>
+  </div>;
+}
+
 function GeoIpSettings() {
   const toast = useToast();
   const [state, setState] = useState(null);
@@ -156,6 +171,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <section className="panel" id="appearance"><h2>Appearance</h2>
       <div className="seg" role="radiogroup" aria-label="Interface theme">{[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={theme === value} className={theme === value ? 'sel' : ''} onClick={() => setTheme(value)}>{label}</button>)}</div>
       <p className="muted">The choice is saved in this browser profile as light, dark, or match the system. Interface language is English only; no other localization pack is shipped. There is no saved default workspace — each profile chooses one in the editor.</p>
+      <ZoomSetting />
     </section>
     <section className="panel" id="launch"><h2>Browser</h2>
       <label className="check"><input type="checkbox" checked={s.defaultHeadless} onChange={e => setS({ ...s, defaultHeadless: e.target.checked })} /> Launch profiles without a visible window (headless)</label>

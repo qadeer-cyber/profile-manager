@@ -91,9 +91,11 @@ jobs:
           - Ab har update sirf badla hua hissa download karega, poori 700+ MB file nahi (chhote updates)
           - Yeh is liye ke installer apni ek copy khud rakh leta hai, chahe aap Setup.exe delete kar dein
           - "Could not reach the release feed" ka masla theek: ab update-check github.com par chalta hai, is liye jahan api.github.com block/slow ho wahan bhi updates milte rahenge
+          - App ka size bada/chhota kar sakte hain (Settings > Appearance > Interface zoom, ya Ctrl aur minus/plus/0)
 
           - The installer now keeps a verified copy of itself in AZWAH's update cache at install time, so the next update is a small delta even if the downloaded Setup.exe is deleted. From this installer on, updates are reliably delta (only the changed parts download). The copy is best-effort: if it cannot be written, the install still succeeds and that one update falls back to a full download.
           - Update check no longer depends on api.github.com: it falls back to github.com's own releases feed and release assets (SHA256SUMS.txt and HEAD for sizes), so update checks keep working where api.github.com is blocked or rate-limited. api.github.com is still used first when it works. The downloaded installer is verified against its SHA-256 either way.
+          - Interface zoom: Settings > Appearance sets the whole window to 80-125% (default 100%), with Ctrl +, Ctrl - and Ctrl 0, like zoom in a browser tab. It is remembered and does not affect browser profiles.
           - This builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
           - The update from beta.7 to beta.8 may still be a full download (beta.7 did not seed the cache); from beta.8 onward updates are small.
           - Includes everything in beta.7. Updates from beta.7 with "Install and restart".
