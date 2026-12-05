@@ -85,14 +85,13 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.6 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.7 (pre-release, owner-requested).
 
-          - Internet or proxy outage no longer closes AZWAH Chromium. The periodic proxy exit check used to close the browser whenever it could not finish; now it retries, and only a confirmed exit IP/location change or a proxy reassignment closes or restarts the browser. Traffic still never goes direct. Tested with a 75-second proxy outage (HTTP and SOCKS5).
-          - Memory Saver (Chromium's own tab unloading) for AZWAH Chromium profiles: on for new profiles, a switch in profile settings for existing ones (existing profiles are not changed).
-          - Profile table shows the last proxy test speed in ms (amber above 1200 ms).
-          - An "Aw, Snap!" page crash in an AZWAH Chromium profile now shows an alert in the app (scrubbed crash line only, no URLs).
-          - Includes everything in beta.5. Updates from beta.5 with "Install and restart".
-          - Source: the files of commit b432936fff77f2b55977f1af795da9584cb4c1e7 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Delta updates: after this version, "Download" fetches only the parts of a new installer that changed (beta.5 to beta.6 measured: 2.5 MB of 748 MB). The installer of the current version is kept in the update cache (about 750 MB). The result is checked against the release's size and SHA-256; any problem falls back to the full download.
+          - The update from beta.6 to beta.7 is a full download (beta.6 has no delta support). The first update after installing beta.7 may also be full; later updates are small.
+          - docs/release-check-10-min.md: a 10-minute check for a Windows 10/11 laptop after each release.
+          - Includes everything in beta.6. Updates from beta.6 with "Install and restart".
+          - Source: the files of commit __SRC__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
