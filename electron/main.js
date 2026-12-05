@@ -181,7 +181,7 @@ if (app.isPackaged && process.platform === 'win32' && packageMetadata.azwahChrom
     verifiedFile = null;
     transfer = { status: 'downloading', version: latest.version, size: latest.size, received: 0 };
     try {
-      verifiedFile = await downloadUpdate(latest, { signal: controller.signal, progress: received => { transfer.received = received; }, ...(testTransport ? { fetchAsset: testTransport } : {}) });
+      verifiedFile = await downloadUpdate(latest, { cacheDir: path.join(userData, 'update-cache'), currentVersion: app.getVersion(), signal: controller.signal, progress: received => { transfer.received = received; }, ...(testTransport ? { fetchAsset: testTransport } : {}) });
       transfer = { ...transfer, status: 'verified', sha256: latest.sha256 };
     } catch {
       transfer = { ...transfer, status: controller.signal.aborted ? 'cancelled' : 'failed' };

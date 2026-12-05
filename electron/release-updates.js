@@ -25,7 +25,11 @@ export function selectUpdate(releases, current, channel) {
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const asset = assets.find(item => item?.name === installer && item.browser_download_url === download);
     if (!asset || asset.state !== 'uploaded' || !Number.isSafeInteger(asset.size) || asset.size <= 0 || !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')) continue;
-    latest = { version, url, download, size: asset.size, sha256: asset.digest.slice(7),
+    // The block map (optional) lets an installed copy download only the changed parts (electron/update-delta.js).
+    const mapDownload = download + '.blockmap';
+    const map = assets.find(item => item?.name === installer + '.blockmap' && item.browser_download_url === mapDownload);
+    const blockmap = map && map.state === 'uploaded' && Number.isSafeInteger(map.size) && map.size > 0 ? { download: mapDownload, size: map.size } : null;
+    latest = { version, url, download, size: asset.size, sha256: asset.digest.slice(7), blockmap,
       publishedAt: release.published_at, notes: typeof release.body === 'string' ? release.body.slice(0, 8000) : '' };
   }
   return latest;

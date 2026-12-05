@@ -382,6 +382,7 @@ jobs:
           name: azwah-windows-x64-${{ github.sha }}
           path: |
             release-ultimate-stable/Azwah-Setup-x64.exe
+            release-ultimate-stable/Azwah-Setup-x64.exe.blockmap
             release-ultimate-stable/SHA256SUMS.txt
             release-ultimate-stable/BUILD-MANIFEST.txt
           retention-days: 3
