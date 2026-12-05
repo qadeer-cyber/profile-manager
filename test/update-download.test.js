@@ -35,3 +35,80 @@ test('rejects untrusted redirects and cleans up cancelled downloads', async t =>
   } }));
   assert.deepEqual(await readdir(directory), []);
 });
+
+const resumeAsset = { ...asset, version: '0.5.0-beta.2' };
+test('a dropped connection is retried and continues with a Range request from the bytes already on disk', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  const cacheDir = join(directory, 'cache');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const ranges = [];
+  let calls = 0;
+  const fetchAsset = async (_url, options) => {
+    if (String(_url).endsWith('.blockmap')) return new Response(null, { status: 404 });
+    calls += 1;
+    const range = options.headers?.Range;
+    ranges.push(range ?? null);
+    if (calls === 1) {
+      // Sends the first 10 bytes, then the connection drops.
+      let sent = false;
+      const body = new ReadableStream({ pull(c) { if (sent) return c.error(new Error('ECONNRESET')); sent = true; c.enqueue(bytes.subarray(0, 10)); } });
+      return new Response(body, { status: 200 });
+    }
+    const start = Number(/bytes=(\d+)-/.exec(range)[1]);
+    return new Response(bytes.subarray(start), { status: 206, headers: { 'content-range': `bytes ${start}-${bytes.length - 1}/${bytes.length}` } });
+  };
+  const retries = [];
+  const path = await downloadUpdate(resumeAsset, { directory, cacheDir, fetchAsset, retryDelays: [1, 1], onRetry: r => retries.push(r) });
+  assert.deepEqual(await readFile(path), bytes);
+  assert.deepEqual(ranges, [null, 'bytes=10-']);
+  assert.deepEqual(retries, [{ attempt: 1, received: 10 }]);
+});
+
+test('an interrupted download is continued by the next download call, and a 200 reply restarts it cleanly', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  const cacheDir = join(directory, 'cache');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const drop = async () => { let sent = false; return new Response(new ReadableStream({ pull(c) { if (sent) return c.error(new Error('offline')); sent = true; c.enqueue(bytes.subarray(0, 7)); } })); };
+  await assert.rejects(downloadUpdate(resumeAsset, { directory, cacheDir, fetchAsset: drop, retryDelays: [] }));
+  assert.deepEqual(await readdir(cacheDir), ['Azwah-Setup-x64-0.5.0-beta.2.exe.partial']);
+  // Server ignores Range: full body from the start must replace the partial bytes, not be appended.
+  const path = await downloadUpdate(resumeAsset, { directory, cacheDir, fetchAsset: async () => new Response(bytes), retryDelays: [] });
+  assert.deepEqual(await readFile(path), bytes);
+  assert.deepEqual((await readdir(cacheDir)).sort(), ['Azwah-Setup-x64-0.5.0-beta.2.exe', 'Azwah-Setup-x64-0.5.0-beta.2.exe.json']);
+});
+
+test('a corrupted resumed download is discarded, never installed', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  const cacheDir = join(directory, 'cache');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bad = Buffer.alloc(bytes.length, 1);
+  await assert.rejects(downloadUpdate(resumeAsset, { directory, cacheDir, fetchAsset: async () => new Response(bad), retryDelays: [1] }), /integrity/);
+  assert.deepEqual(await readdir(cacheDir), []);
+});
+
+test('client errors such as 404 are not retried', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let calls = 0;
+  await assert.rejects(downloadUpdate(asset, { directory, retryDelays: [1, 1, 1], fetchAsset: async () => { calls += 1; return new Response('no', { status: 404 }); } }));
+  assert.equal(calls, 1);
+});
+
+test('a hand-installed copy adopts its own installer once it matches the release, so the first update can be a delta', async t => {
+  const { adoptInstaller, cachedInstaller } = await import('../electron/update-download.js');
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  const cacheDir = join(directory, 'cache');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { writeFile } = await import('node:fs/promises');
+  const good = join(directory, 'Azwah-Setup-x64.exe');
+  const wrong = join(directory, 'other.exe');
+  await writeFile(good, bytes);
+  await writeFile(wrong, Buffer.alloc(bytes.length));
+  const map = Buffer.from('gz-map');
+  const release = { ...resumeAsset, blockmap: { download: asset.download + '.blockmap', size: map.length } };
+  const fetchAsset = async () => new Response(map);
+  assert.equal(await adoptInstaller({ cacheDir, version: '0.5.0-beta.2', release, candidates: [join(directory, 'missing.exe'), wrong, good], fetchAsset }), 'adopted');
+  assert.equal((await cachedInstaller(cacheDir, '0.5.0-beta.2')).size, bytes.length);
+  assert.equal(await adoptInstaller({ cacheDir, version: '0.5.0-beta.2', release, candidates: [good], fetchAsset }), 'cached');
+  assert.equal(await adoptInstaller({ cacheDir: join(directory, 'c2'), version: '0.5.0-beta.2', release, candidates: [wrong], fetchAsset }), null);
+});

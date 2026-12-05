@@ -56,6 +56,8 @@ test('no workflow publishes a release on a push to this branch, except the owner
   for (const file of fs.readdirSync(dir).filter(f => /\.ya?ml$/.test(f))) {
     const text = fs.readFileSync(path.join(fileURLToPath(dir), file), 'utf8');
     if (!text.includes(BRANCH) || file === PRERELEASE) continue;
+    // The owner-requested beta release for the in-app updater publishes only on its own tag.
+    if (file === 'azwah-branch-beta-release.yml') { assert.match(text, /if: contains\(github\.event\.head_commit\.message, '\[azwah-beta-release\]'\)/); assert.doesNotMatch(text, /workflow_dispatch|electron-builder/); continue; }
     assert.doesNotMatch(text, /softprops\/action-gh-release|gh release create|actions\/create-release/, `${file} would publish a release`);
   }
   const { text } = load(PRERELEASE);
@@ -87,4 +89,10 @@ test('the source excerpt workflow starts only on its tag or a manual dispatch', 
   const { text } = load('azwah-chromium-source-excerpt.yml');
   const job = text.slice(text.indexOf('  excerpt:'));
   assert.ok(job.includes("contains(github.event.head_commit.message, '[" + "chromium-source-excerpt]')"), 'tag gate');
+});
+
+test('the installer refuses an AZWAH Chromium build with DCHECKs on', () => {
+  const text = fs.readFileSync(path.join(fileURLToPath(dir), 'azwah-ultimate-stable-chrome.yml'), 'utf8');
+  assert.match(text, /if \(\$nativeManifest\.dchecks -ne 'off'\) \{ throw/);
+  assert.match(text, /nativeManifest = Get-Content -Raw \(Join-Path \$stage 'BASELINE-MANIFEST\.json'\)/);
 });

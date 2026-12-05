@@ -217,7 +217,7 @@ const row2p = (r, batch) => {
   if (lib) {
     proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
       // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
-      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, testedAt: lib.last_tested_at ?? null } };
+      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, latencyMs: lib.last_test_latency_ms ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
   }
   delete r.proxy; // legacy inline column (cleared by migration v6)
