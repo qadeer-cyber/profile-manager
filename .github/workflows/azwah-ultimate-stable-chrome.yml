@@ -365,7 +365,27 @@ jobs:
           } finally { Stop-Process -Id $good.proc.Id -Force -ErrorAction SilentlyContinue }
           Need $after @('installedVersion', 'status')
           if ($after.installedVersion -ne '2.0.0-beta.8' -or $after.status -ne 'current') { throw 'Beta B still offered an update.' }
-          $summary = "PASS online update: Beta A $($update.installedVersion) -> Beta B $($smokeB.version) via the shipping updater (loopback release fixture). Downloaded $($update.latest.size) bytes, SHA-256 $($update.latest.sha256); tampered digest refused ($($refused.download.error)); $($idsA.Count) of $($idsA.Count) profile id(s) preserved ($($idsB.Count) after B's own smoke); Beta B launched Chrome Stable and then reported status '$($after.status)'."
+          # 6. Going back: Beta B's real rollback path (cached previous installer, update journal, unchanged database schema)
+          #    installs Beta A over the same folder; profiles are kept and Beta A starts again.
+          $back = RunApp 'update-rollback' @{ PM_SMOKE_ROLLBACK_FROM = "$a"; PM_SMOKE_ROLLBACK_VERSION = '2.0.0-beta.7' }
+          Need $back @('info.available', 'started')
+          if (!$back.info.available -or !$back.started) { throw ('Rollback did not start: ' + ($back | ConvertTo-Json -Depth 5)) }
+          $t0 = Get-Date; $sawInstaller = $false; $deadline = $t0.AddMinutes(8)
+          while ((Get-Date) -lt $deadline) {
+            $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -like '*\update-cache\Azwah-Setup-x64-2.0.0-beta.7.exe' } catch { $false } })
+            if ($running.Count) { $sawInstaller = $true } elseif ($sawInstaller) { break }
+            elseif (((Get-Date) - $t0).TotalSeconds -gt 120) { throw 'The rollback helper never started the installer.' }
+            Start-Sleep -Seconds 2
+          }
+          Start-Sleep -Seconds 5
+          if (Test-Path $helperLog) { Write-Host (Get-Content -Raw $helperLog) }
+          $smokeBack = RunApp 'rollback-beta-a'
+          Need $smokeBack @('chromeStable', 'version')
+          if (!$smokeBack.chromeStable -or $smokeBack.version -ne '2.0.0-beta.7') { throw "Rollback did not start Beta A: $($smokeBack.version)" }
+          $idsBack = @(ProfileIds)
+          $lostBack = @($idsA | Where-Object { $_ -notin $idsBack })
+          if ($lostBack.Count) { throw "Profiles lost during rollback: $($lostBack -join ', ')" }
+          $summary = "PASS online update: Beta A $($update.installedVersion) -> Beta B $($smokeB.version) via the shipping updater (loopback release fixture). Downloaded $($update.latest.size) bytes, SHA-256 $($update.latest.sha256); tampered digest refused ($($refused.download.error)); $($idsA.Count) of $($idsA.Count) profile id(s) preserved ($($idsB.Count) after B's own smoke); Beta B launched Chrome Stable and then reported status '$($after.status)'; going back to Beta A kept every profile and started $($smokeBack.version)."
           $summary | Add-Content $env:GITHUB_STEP_SUMMARY
           Write-Output $summary
       - name: Upload installed layout evidence

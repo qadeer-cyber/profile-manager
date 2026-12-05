@@ -2,16 +2,20 @@ import React, { useEffect, useState, useCallback, useRef, createContext, useCont
 import { api } from '../api.js';
 import { useToast } from '../components/Toasts.jsx';
 import { useTheme } from '../hooks/useTheme.js';
+import { etaText, mib, parseNotes, speedText } from '../lib/update-format.js';
 
 function UpdatesSettings({ request }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [installMsg, setInstallMsg] = useState('');
+  const [rollback, setRollback] = useState(null);
+  const [showFull, setShowFull] = useState(false);
   const panel = useRef(null);
   useEffect(() => { if (request) panel.current?.scrollIntoView({ block: 'start' }); }, [request]);
   useEffect(() => {
     const refresh = () => window.pm?.updateStatus?.().then(setState).catch(() => {});
     refresh();
+    window.pm?.rollbackInfo?.().then(setRollback).catch(() => {});
     const timer = setInterval(refresh, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -27,6 +31,7 @@ function UpdatesSettings({ request }) {
     finally { setBusy(false); }
   }
   const ready = transfer?.status === 'verified' && transfer.version === latest?.version;
+  const downloading = transfer?.status === 'downloading';
   async function install() {
     setInstallMsg('');
     try {
@@ -34,33 +39,65 @@ function UpdatesSettings({ request }) {
       if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.');
     } catch { setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.'); }
   }
+  async function goBack() {
+    setInstallMsg('');
+    try {
+      const r = await window.pm.rollbackUpdate();
+      if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('Going back is not possible right now.');
+    } catch { setInstallMsg('Going back is not possible right now.'); }
+  }
+  const notes = latest ? parseNotes(latest.notes) : null;
+  const percent = downloading && transfer.size ? Math.floor(transfer.received * 100 / transfer.size) : 0;
   return <section ref={panel} className="panel update-panel" id="updates">
     <h2>Updates</h2>
     <p>Version {state.version} · {state.channel === 'beta' ? 'Beta' : 'Stable'} channel · <span aria-live="polite">{status[state.status]}</span></p>
     {state.checkedAt && <p className="muted">Checked {new Date(state.checkedAt).toLocaleString()}</p>}
     {state.status === 'available' && <div>
-      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {(latest.size / 1048576).toFixed(1)} MiB</span></h3>
-      {latest.notes && <p className="update-notes">{latest.notes}</p>}
+      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {mib(latest.size)}</span></h3>
+      {notes.summary.length > 0 && <div className="update-whatsnew">
+        <h4>{notes.urdu ? 'Kya naya hai' : 'What’s new'}</h4>
+        <ul>{notes.summary.map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </div>}
+      {latest.notes && <button className="link-button" onClick={() => setShowFull(v => !v)}>{showFull ? 'Hide full notes' : 'Full release notes'}</button>}
+      {showFull && <p className="update-notes">{latest.notes}</p>}
       {ready
         ? <div className="row">
             <button className="primary" onClick={() => void install()}>Install and restart</button>
             <button onClick={() => void window.pm.revealUpdate().catch(() => {})}>Show installer</button>
           </div>
         : <div className="row">
-            <button className="primary" disabled={transfer?.status === 'downloading'} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>Download update</button>
+            <button className="primary" disabled={downloading} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>{transfer?.status === 'failed' || transfer?.status === 'cancelled' ? 'Resume download' : 'Download update'}</button>
             <button onClick={() => void window.pm.openUpdateRelease().catch(() => {})}>Release page</button>
           </div>}
     </div>}
-    {transfer?.status === 'downloading' && <div>
-      <label>Downloading <progress value={transfer.received} max={transfer.size} /></label>
-      <p className="muted">{(transfer.received / 1048576).toFixed(1)} of {(transfer.size / 1048576).toFixed(1)} MiB</p>
-      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Cancel</button>
+    {downloading && <div className="update-progress">
+      <label>Downloading {percent}% <progress value={transfer.received} max={transfer.size} /></label>
+      <p className="muted" aria-live="polite">
+        {mib(transfer.received)} of {mib(transfer.size)}
+        {transfer.speed ? ` · ${speedText(transfer.speed)}` : ''}
+        {transfer.etaSeconds ? ` · ${etaText(transfer.etaSeconds)}` : ''}
+        {transfer.retry ? ` · Connection dropped, retrying (attempt ${transfer.retry})…` : ''}
+      </p>
+      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Pause</button>
     </div>}
-    {transfer?.status === 'cancelled' && <p>Download cancelled.</p>}
-    {transfer?.status === 'failed' && <p>Download failed or did not match the release checksum. Try again.</p>}
-    {ready && <p className="muted update-checksum">Checksum verified · SHA-256 {transfer.sha256}</p>}
+    {transfer?.status === 'cancelled' && <p>Download paused. “Resume download” continues from {mib(transfer.received)}.</p>}
+    {transfer?.status === 'failed' && <p>Download stopped (no internet or checksum mismatch). “Resume download” continues where it stopped.</p>}
+    {ready && <p className="muted update-checksum">Ready to install · checksum verified · SHA-256 {transfer.sha256}</p>}
     {installMsg && <p role="alert">{installMsg}</p>}
-    <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+    <div className="row">
+      <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+      <label className="check"><input type="checkbox" checked={state.autoDownload !== false}
+        onChange={e => void window.pm.setAutoUpdate?.(e.target.checked).catch(() => {})} /> Download new versions automatically in the background</label>
+    </div>
+    {rollback?.version && <div className="update-rollback">
+      <h4>Previous version</h4>
+      {rollback.available
+        ? <><p className="muted">If something is wrong in this version, you can go back to {rollback.version}. Profiles and data are kept.</p>
+            <button onClick={() => void goBack()}>Go back to {rollback.version}</button></>
+        : <p className="muted">{rollback.reason === 'database-changed'
+            ? `Going back to ${rollback.version} is not possible: this version updated the database, and ${rollback.version} cannot read it.`
+            : `Going back to ${rollback.version} is not possible: its installer is no longer in the update cache.`}</p>}
+    </div>}
   </section>;
 }
 

@@ -20,5 +20,5 @@ module.exports = {
     ...(includeNative ? [{ from: nativeStage, to: 'native-chromium' }] : []),
   ],
   directories: { ...base.directories, output: 'release-ultimate-stable' },
-  nsis: { ...base.nsis, shortcutName: 'AZWAH', artifactName: 'Azwah-Setup-x64.exe' },
+  nsis: { ...base.nsis, shortcutName: 'AZWAH', artifactName: 'Azwah-Setup-x64.exe', include: 'installer/azwah-install.nsh' },
 };

@@ -6,9 +6,13 @@ Har point ke aage **✅ / ❌ / chhoda** likhein. ❌ par screenshot aur Diagnos
 Pehle: app ka version number note karein (update card par ya Settings mein).
 
 ## 1. Update (2 min)
-1. App mein **Download** dabayein. Download kitne MB ka hua, note karein. beta.7 se aage ke updates pichhle installer se sirf badla hua hissa laate hain; pehla update poora (≈750 MB) ho sakta hai.
-2. **Install and restart** dabayein. App khud band ho kar naye version mein khulni chahiye.
-3. Saari profiles, proxies aur folders wahi hain.
+1. 2 profiles start kar ke rakhein. Settings → Updates kholein. Naya version mila ho to download **khud shuru** ho jana chahiye (MB, speed aur "min baqi" dikhe). Download kitne MB ka hua, note karein.
+2. Download ke beech WiFi 30 second band kar ke wapas on karein. Download **zero se nahi**, wahin se chalna chahiye ("retrying" dikhe phir aage badhe).
+3. "Kya naya hai" ki list dikhe.
+4. **Install and restart** dabayein. Dialog mein likha ho ke 2 profiles chal rahi hain. App band ho kar naye version mein khule.
+5. Upar "AZWAH updated from … to …" aur **Start them again** button aaye. Dabane par dono profiles dobara khul jayein.
+6. Saari profiles, proxies aur folders wahi hain.
+7. Settings → Updates mein "Previous version" hissa dikhe (wapas jane ka button ya wajah ke wapas jana kyun mumkin nahi). Button dabana zaroori nahi.
 
 ## 2. Profile start / stop (2 min)
 1. 2 purani profiles start karein. Dono alag windows mein khulein, taskbar par **alag icons** hon, aur title mein profile ka naam ho.

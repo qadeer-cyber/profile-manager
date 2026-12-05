@@ -47,7 +47,8 @@ test('delta: only changed ranges are downloaded and the result equals the releas
   assert.ok(f.stats.rangeBytes < f.fresh.length / 5, `downloaded ${f.stats.rangeBytes} of ${f.fresh.length}`);
   assert.deepEqual(fs.readFileSync(file), f.fresh);
   // The new installer and its block map replace the old ones as the base for the next update.
-  assert.deepEqual(fs.readdirSync(f.cache).sort(), ['Azwah-Setup-x64-1.0.0-beta.2.exe', 'Azwah-Setup-x64-1.0.0-beta.2.exe.blockmap']);
+  // The new installer becomes the delta base; the installed version's installer stays for going back.
+  assert.deepEqual(fs.readdirSync(f.cache).sort(), ['Azwah-Setup-x64-1.0.0-beta.1.exe', 'Azwah-Setup-x64-1.0.0-beta.1.exe.blockmap', 'Azwah-Setup-x64-1.0.0-beta.2.exe', 'Azwah-Setup-x64-1.0.0-beta.2.exe.blockmap', 'Azwah-Setup-x64-1.0.0-beta.2.exe.json']);
 });
 
 test('delta: a corrupted cached installer never produces an installer; it falls back to the full download', async t => {
