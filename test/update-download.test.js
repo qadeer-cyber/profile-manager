@@ -112,3 +112,20 @@ test('a hand-installed copy adopts its own installer once it matches the release
   assert.equal(await adoptInstaller({ cacheDir, version: '0.5.0-beta.2', release, candidates: [good], fetchAsset }), 'cached');
   assert.equal(await adoptInstaller({ cacheDir: join(directory, 'c2'), version: '0.5.0-beta.2', release, candidates: [wrong], fetchAsset }), null);
 });
+
+test('an installer the NSIS install step seeded directly into the cache is adopted (no candidates needed)', async t => {
+  const { adoptInstaller, cachedInstaller } = await import('../electron/update-download.js');
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const directory = await mkdtemp(join(tmpdir(), 'azwah-test-'));
+  const cacheDir = join(directory, 'cache');
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(cacheDir, { recursive: true });
+  // What the installer leaves: the .exe at the cache path, but no block map and no .json note yet.
+  await writeFile(join(cacheDir, 'Azwah-Setup-x64-0.5.0-beta.2.exe'), bytes);
+  const map = Buffer.from('gz-map');
+  const release = { ...resumeAsset, blockmap: { download: asset.download + '.blockmap', size: map.length } };
+  assert.equal(await adoptInstaller({ cacheDir, version: '0.5.0-beta.2', release, candidates: [], fetchAsset: async () => new Response(map) }), 'adopted');
+  const cached = await cachedInstaller(cacheDir, '0.5.0-beta.2');
+  assert.equal(cached.sha256, asset.sha256);
+  assert.deepEqual((await readdir(cacheDir)).sort(), ['Azwah-Setup-x64-0.5.0-beta.2.exe', 'Azwah-Setup-x64-0.5.0-beta.2.exe.blockmap', 'Azwah-Setup-x64-0.5.0-beta.2.exe.json']);
+});

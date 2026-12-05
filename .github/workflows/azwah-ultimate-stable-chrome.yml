@@ -317,6 +317,14 @@ jobs:
           if (!$smokeA.chromeStable -or $smokeA.version -ne '2.0.0-beta.7') { throw 'Beta A smoke failed.' }
           $idsA = @(ProfileIds)
           if ($idsA.Count -lt 1) { throw 'Beta A created no profile.' }
+          # The installer keeps a copy of itself in AZWAH's update cache so the next update is a small delta even if
+          # the downloaded Setup.exe is deleted (installer/azwah-install.nsh). Verify it against Beta A, then reclaim the space
+          # (the app under test uses PM_USER_DATA, so this real-AppData copy is not needed for the rest of the flow).
+          $seeded = Join-Path (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') 'Azwah-Setup-x64-2.0.0-beta.7.exe'
+          if (!(Test-Path $seeded)) { throw 'Installer did not seed its own copy into the update cache.' }
+          if ((Get-Item $seeded).Length -ne (Get-Item $a).Length) { throw 'Seeded update-cache installer size differs from Beta A.' }
+          if ((Get-FileHash -LiteralPath $seeded).Hash.ToLowerInvariant() -ne (Get-FileHash -LiteralPath $a).Hash.ToLowerInvariant()) { throw 'Seeded update-cache installer differs from Beta A.' }
+          Remove-Item (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') -Recurse -Force -ErrorAction SilentlyContinue
           # 2. A tampered release digest must be refused by Beta A's updater.
           $bad = StartFeed 'tampered' -Tamper
           try {
@@ -356,6 +364,7 @@ jobs:
           Need $smokeB @('chromeStable', 'version')
           if (!$smokeB.chromeStable -or $smokeB.version -ne '2.0.0-beta.8') { throw "Beta B did not start as 2.0.0-beta.8: $($smokeB.version)" }
           $idsB = @(ProfileIds)
+          Remove-Item (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') -Recurse -Force -ErrorAction SilentlyContinue
           $lost = @($idsA | Where-Object { $_ -notin $idsB })
           if ($lost.Count) { throw "Profiles lost during the online update: $($lost -join ', ')" }
           # 5. Beta B sees no newer release in the same feed.
@@ -383,6 +392,7 @@ jobs:
           Need $smokeBack @('chromeStable', 'version')
           if (!$smokeBack.chromeStable -or $smokeBack.version -ne '2.0.0-beta.7') { throw "Rollback did not start Beta A: $($smokeBack.version)" }
           $idsBack = @(ProfileIds)
+          Remove-Item (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') -Recurse -Force -ErrorAction SilentlyContinue
           $lostBack = @($idsA | Where-Object { $_ -notin $idsBack })
           if ($lostBack.Count) { throw "Profiles lost during rollback: $($lostBack -join ', ')" }
           $summary = "PASS online update: Beta A $($update.installedVersion) -> Beta B $($smokeB.version) via the shipping updater (loopback release fixture). Downloaded $($update.latest.size) bytes, SHA-256 $($update.latest.sha256); tampered digest refused ($($refused.download.error)); $($idsA.Count) of $($idsA.Count) profile id(s) preserved ($($idsB.Count) after B's own smoke); Beta B launched Chrome Stable and then reported status '$($after.status)'; going back to Beta A kept every profile and started $($smokeBack.version)."
