@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.5'
-  SOURCE_SHA: 03b44e37894ac2d29f623f977396e68ac66a4eac
-  ACCEPTANCE_RUN: '47309803895'
-  EXPECTED_SHA256: '83c27dcca3c53262e00c175bcd517a35497b2bc96c6322ce8af76f409e8a22ee'
+  VERSION: '2.0.0-beta.6'
+  SOURCE_SHA: b432936fff77f2b55977f1af795da9584cb4c1e7
+  ACCEPTANCE_RUN: '47449357331'
+  EXPECTED_SHA256: '46667ee2cd73cb6e86866f0d943289d51c8f7d06fe538809ddd167bc5d7ffbaa'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -82,13 +82,15 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.5 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.6 (pre-release, owner-requested).
 
-          - Shopify admin crash ("Aw, Snap!" STATUS_BREAKPOINT) and slow pages: AZWAH Chromium is now a shipping build with Chromium's debug checks (DCHECK) off. The beta.3/beta.4 browser had them on, which slowed pages and crashed on layout_grid.cc. The installer now refuses a browser build with debug checks on.
-          - Taskbar: each profile now has its own taskbar button and its window title shows the profile name, instead of all profiles grouping under one Chromium icon. An existing profile's browser folder is renamed once, with its data kept.
-          - Includes everything in beta.4 (calm theme, consistent fingerprints for new profiles, crash diagnostics). Updates from beta.4 with "Install and restart".
-          - Source: the files of commit 03b44e37894ac2d29f623f977396e68ac66a4eac (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
-          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live profile/proxy/fingerprint tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+          - Internet or proxy outage no longer closes AZWAH Chromium. The periodic proxy exit check used to close the browser whenever it could not finish; now it retries, and only a confirmed exit IP/location change or a proxy reassignment closes or restarts the browser. Traffic still never goes direct. Tested with a 75-second proxy outage (HTTP and SOCKS5).
+          - Memory Saver (Chromium's own tab unloading) for AZWAH Chromium profiles: on for new profiles, a switch in profile settings for existing ones (existing profiles are not changed).
+          - Profile table shows the last proxy test speed in ms (amber above 1200 ms).
+          - An "Aw, Snap!" page crash in an AZWAH Chromium profile now shows an alert in the app (scrubbed crash line only, no URLs).
+          - Includes everything in beta.5. Updates from beta.5 with "Install and restart".
+          - Source: the files of commit b432936fff77f2b55977f1af795da9584cb4c1e7 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
