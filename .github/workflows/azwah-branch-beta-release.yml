@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.7'
-  SOURCE_SHA: 5caf64349872a3892f297036f4c9ce8c8d3398be
-  ACCEPTANCE_RUN: '47489109360'
-  EXPECTED_SHA256: '0f9ae6a3d3970b32e0ee0c507c9963a5853271c689b0e2a126d949d98a283328'
+  VERSION: '2.0.0-beta.8'
+  SOURCE_SHA: 686b5f464a290b2792cddcbf81f932579663fff9
+  ACCEPTANCE_RUN: '47522061256'
+  EXPECTED_SHA256: '40caeca02990b09952eee9b523e7893e6a9617028159547a09262e8f579dda89'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -99,7 +99,7 @@ jobs:
           - This builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
           - The update from beta.7 to beta.8 may still be a full download (beta.7 did not seed the cache); from beta.8 onward updates are small.
           - Includes everything in beta.7. Updates from beta.7 with "Install and restart".
-          - Source: the files of commit __SRC__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Source: the files of commit 686b5f464a290b2792cddcbf81f932579663fff9 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
