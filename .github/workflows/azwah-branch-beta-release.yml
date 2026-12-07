@@ -85,26 +85,26 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.8 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.9 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Ab har update sirf badla hua hissa download karega, poori 700+ MB file nahi (chhote updates)
-          - Yeh is liye ke installer apni ek copy khud rakh leta hai, chahe aap Setup.exe delete kar dein
-          - "Could not reach the release feed" ka masla theek: ab update-check github.com par chalta hai, is liye jahan api.github.com block/slow ho wahan bhi updates milte rahenge
-          - App ka size bada/chhota kar sakte hain (Settings > Appearance > Interface zoom, ya Ctrl aur minus/plus/0)
+          - Rotating proxy ke sath browser baar baar band hone ka masla theek: ab jab proxy sirf apna IP badalta hai (same mulk, same timezone) to browser khula rehta hai, band nahi hota
+          - Browser ab tabhi band/dubara chalta hai jab proxy ka exit mulk ya timezone sach-much badle (identity badalne par), warna chalta rehta hai
+          - Agar kisi ko har profile ek hi fixed exit IP par chahiye to Settings mein "Strict proxy exit" on kar sakte hain (rotating proxy ke sath yeh on karne par browser phir band hota rahega — is liye default off hai)
 
-          - The installer now keeps a verified copy of itself in AZWAH's update cache at install time, so the next update is a small delta even if the downloaded Setup.exe is deleted. From this installer on, updates are reliably delta (only the changed parts download). The copy is best-effort: if it cannot be written, the install still succeeds and that one update falls back to a full download.
-          - Update check no longer depends on api.github.com: it falls back to github.com's own releases feed and release assets (SHA256SUMS.txt and HEAD for sizes), so update checks keep working where api.github.com is blocked or rate-limited. api.github.com is still used first when it works. The downloaded installer is verified against its SHA-256 either way.
-          - Interface zoom: Settings > Appearance sets the whole window to 80-125% (default 100%), with Ctrl +, Ctrl - and Ctrl 0, like zoom in a browser tab. It is remembered and does not affect browser profiles.
-          - This builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
-          - The update from beta.7 to beta.8 may still be a full download (beta.7 did not seed the cache); from beta.8 onward updates are small.
-          - Includes everything in beta.7. Updates from beta.7 with "Install and restart".
-          - Source: the files of commit 686b5f464a290b2792cddcbf81f932579663fff9 (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
+          - Fixed: with a rotating proxy the browser was closing and relaunching repeatedly (often about once a minute). The proxy-exit check treated any change in exit IP or coordinates as a different location and restarted the profile. It now restarts only when the exit's timezone or country actually changes (a real identity change); a plain IP rotation inside the same country/timezone keeps the browser open, and the stored IP/coordinates are refreshed quietly so the location badge stays current. Both runtimes (AZWAH Chromium and Chrome Stable) are fixed.
+          - New setting "Strict proxy exit" (Settings, default OFF): when on, the browser closes whenever the exit IP or coordinates change — only for profiles that must stay on one fixed exit IP. With a rotating proxy, leave it off or the browser will keep closing.
+          - Includes everything in beta.8: delta updates (only the changed part downloads), the installer seeding its own update cache, the github.com release-feed fallback for "could not reach the release feed", and interface zoom (Settings > Appearance, or Ctrl +/-/0).
+          - Builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
+          - Updates from beta.8 are small deltas; updating from beta.7 may still be a full download.
+          - Includes everything in beta.8. Updates from beta.8 with "Install and restart".
+          - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
           sed -i 's/^          //' notes.md
+          sed -i "s/__SOURCE_SHA__/$SOURCE_SHA/g" notes.md
           gh release create "$TAG" --verify-tag --prerelease --title "AZWAH $VERSION" \
             --notes-file notes.md Azwah-Setup-x64.exe Azwah-Setup-x64.exe.blockmap SHA256SUMS.txt BUILD-MANIFEST.txt
           gh release view "$TAG" --json url,isPrerelease,assets --jq '{url, isPrerelease, assets: [.assets[] | {name, size, digest}]}'

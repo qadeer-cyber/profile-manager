@@ -34,7 +34,7 @@ import { EventEmitter } from 'events';
 import { chromium } from 'playwright';
 import { anonymizeProxy, closeAnonymizedProxy } from 'proxy-chain';
 import { geoIpCredentials } from './geoip-settings.js';
-import { isTransientProxyProbeError, resolveProxyLocation } from './proxy-location.js';
+import { isTransientProxyProbeError, proxyExitRotated, resolveProxyLocation } from './proxy-location.js';
 import { db, userDataDir, getSetting, setSetting } from './db.js';
 import { acquireLock, releaseLock, updateLock, readLock, recoverLock, LOCK_NAME } from './lock.js';
 import { isAlive, killTree, pidMatches, processParents } from './proc.js';
@@ -327,16 +327,17 @@ function monitorStableProxy(p, opts, entry, location) {
         message = 'The assigned proxy changed. Relaunch to apply the new proxy.';
         throw new Error(message);
       }
-      rotation = ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(field => observed[field] !== location[field]);
+      // Only a changed timezone/country (fixed into the browser at launch) relaunches Chrome. A plain IP rotation or a
+      // small coordinate drift within the same timezone/country is normal for rotating proxies and keeps Chrome running.
+      rotation = proxyExitRotated(observed, location, { strict: getSetting('strictProxyExitPinning', false) });
       if (rotation) {
         code = 'PROXY_EXIT_ROTATED';
         message = 'The proxy exit identity changed. Relaunch to verify the new identity.';
         throw new Error(message);
       }
-      if (observed.expiresAt !== location.expiresAt) {
-        location = { ...location, expiresAt: observed.expiresAt };
-        setSetting(key, location);
-      }
+      // Not a real identity change: keep the stored exit (IP/coordinates) current for the badge and the next check.
+      location = observed;
+      setSetting(key, location);
       entry.lastProxyHealthyAt = Date.now();
       schedule();
     } catch (error) {

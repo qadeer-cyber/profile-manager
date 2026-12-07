@@ -260,7 +260,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npx electron-builder --config electron-builder.ultimate-update-test.cjs --win nsis --x64 --publish never
           $b = Get-Item 'release-update-b/Azwah-Setup-x64.exe'
-          Write-Output "Beta B 2.0.0-beta.9 bytes=$($b.Length) SHA-256=$((Get-FileHash -LiteralPath $b.FullName).Hash.ToLowerInvariant())"
+          Write-Output "Beta B 2.0.0-beta.10 bytes=$($b.Length) SHA-256=$((Get-FileHash -LiteralPath $b.FullName).Hash.ToLowerInvariant())"
       - name: Verify online update Beta A to Beta B with preserved profile data
         shell: pwsh
         run: |
@@ -294,7 +294,7 @@ jobs:
           }
           function StartFeed($name, [switch]$Tamper) {
             $info = Join-Path $env:RUNNER_TEMP "$name-feed.json"
-            $feedArgs = @('scripts/update-feed-fixture.mjs', '--installer', "$b", '--version', '2.0.0-beta.9', '--previous', '2.0.0-beta.8', '--port-file', $info)
+            $feedArgs = @('scripts/update-feed-fixture.mjs', '--installer', "$b", '--version', '2.0.0-beta.10', '--previous', '2.0.0-beta.9', '--port-file', $info)
             if ($Tamper) { $feedArgs += '--tamper' }
             $proc = Start-Process -FilePath node -ArgumentList $feedArgs -PassThru -NoNewWindow
             for ($i = 0; $i -lt 100 -and !(Test-Path $info); $i++) { Start-Sleep -Milliseconds 100 }
@@ -314,13 +314,13 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw 'Beta A install failed.' }
           $smokeA = RunApp 'update-beta-a'
           Need $smokeA @('chromeStable', 'version')
-          if (!$smokeA.chromeStable -or $smokeA.version -ne '2.0.0-beta.8') { throw 'Beta A smoke failed.' }
+          if (!$smokeA.chromeStable -or $smokeA.version -ne '2.0.0-beta.9') { throw 'Beta A smoke failed.' }
           $idsA = @(ProfileIds)
           if ($idsA.Count -lt 1) { throw 'Beta A created no profile.' }
           # The installer keeps a copy of itself in AZWAH's update cache so the next update is a small delta even if
           # the downloaded Setup.exe is deleted (installer/azwah-install.nsh). Verify it against Beta A, then reclaim the space
           # (the app under test uses PM_USER_DATA, so this real-AppData copy is not needed for the rest of the flow).
-          $seeded = Join-Path (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') 'Azwah-Setup-x64-2.0.0-beta.8.exe'
+          $seeded = Join-Path (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') 'Azwah-Setup-x64-2.0.0-beta.9.exe'
           if (!(Test-Path $seeded)) { throw 'Installer did not seed its own copy into the update cache.' }
           if ((Get-Item $seeded).Length -ne (Get-Item $a).Length) { throw 'Seeded update-cache installer size differs from Beta A.' }
           if ((Get-FileHash -LiteralPath $seeded).Hash.ToLowerInvariant() -ne (Get-FileHash -LiteralPath $a).Hash.ToLowerInvariant()) { throw 'Seeded update-cache installer differs from Beta A.' }
@@ -338,7 +338,7 @@ jobs:
             $update = RunApp 'update-check' @{ PM_SMOKE_UPDATE = '1'; PM_SMOKE_UPDATE_ORIGIN = $good.info.origin }
           } finally { Stop-Process -Id $good.proc.Id -Force -ErrorAction SilentlyContinue }
           Need $update @('installedVersion', 'status', 'latest.version', 'latest.sha256', 'download.status', 'download.file')
-          if ($update.installedVersion -ne '2.0.0-beta.8' -or $update.status -ne 'available' -or $update.latest.version -ne '2.0.0-beta.9') { throw 'Beta A did not offer Beta B.' }
+          if ($update.installedVersion -ne '2.0.0-beta.9' -or $update.status -ne 'available' -or $update.latest.version -ne '2.0.0-beta.10') { throw 'Beta A did not offer Beta B.' }
           if ($update.download.status -ne 'verified' -or $update.latest.sha256 -ne $bHash) { throw 'Beta B download was not verified.' }
           $downloaded = $update.download.file
           if ((Get-FileHash -LiteralPath $downloaded).Hash.ToLowerInvariant() -ne $bHash) { throw 'Downloaded installer differs from Beta B.' }
@@ -362,7 +362,7 @@ jobs:
           if (Test-Path $helperLog) { Write-Host (Get-Content -Raw $helperLog) }
           $smokeB = RunApp 'update-beta-b'
           Need $smokeB @('chromeStable', 'version')
-          if (!$smokeB.chromeStable -or $smokeB.version -ne '2.0.0-beta.9') { throw "Beta B did not start as 2.0.0-beta.9: $($smokeB.version)" }
+          if (!$smokeB.chromeStable -or $smokeB.version -ne '2.0.0-beta.10') { throw "Beta B did not start as 2.0.0-beta.10: $($smokeB.version)" }
           $idsB = @(ProfileIds)
           Remove-Item (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') -Recurse -Force -ErrorAction SilentlyContinue
           $lost = @($idsA | Where-Object { $_ -notin $idsB })
@@ -373,15 +373,15 @@ jobs:
             $after = RunApp 'update-check-after' @{ PM_SMOKE_UPDATE = '1'; PM_SMOKE_UPDATE_ORIGIN = $good.info.origin }
           } finally { Stop-Process -Id $good.proc.Id -Force -ErrorAction SilentlyContinue }
           Need $after @('installedVersion', 'status')
-          if ($after.installedVersion -ne '2.0.0-beta.9' -or $after.status -ne 'current') { throw 'Beta B still offered an update.' }
+          if ($after.installedVersion -ne '2.0.0-beta.10' -or $after.status -ne 'current') { throw 'Beta B still offered an update.' }
           # 6. Going back: Beta B's real rollback path (cached previous installer, update journal, unchanged database schema)
           #    installs Beta A over the same folder; profiles are kept and Beta A starts again.
-          $back = RunApp 'update-rollback' @{ PM_SMOKE_ROLLBACK_FROM = "$a"; PM_SMOKE_ROLLBACK_VERSION = '2.0.0-beta.8' }
+          $back = RunApp 'update-rollback' @{ PM_SMOKE_ROLLBACK_FROM = "$a"; PM_SMOKE_ROLLBACK_VERSION = '2.0.0-beta.9' }
           Need $back @('info.available', 'started')
           if (!$back.info.available -or !$back.started) { throw ('Rollback did not start: ' + ($back | ConvertTo-Json -Depth 5)) }
           $t0 = Get-Date; $sawInstaller = $false; $deadline = $t0.AddMinutes(8)
           while ((Get-Date) -lt $deadline) {
-            $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -like '*\update-cache\Azwah-Setup-x64-2.0.0-beta.8.exe' } catch { $false } })
+            $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -like '*\update-cache\Azwah-Setup-x64-2.0.0-beta.9.exe' } catch { $false } })
             if ($running.Count) { $sawInstaller = $true } elseif ($sawInstaller) { break }
             elseif (((Get-Date) - $t0).TotalSeconds -gt 120) { throw 'The rollback helper never started the installer.' }
             Start-Sleep -Seconds 2
@@ -390,7 +390,7 @@ jobs:
           if (Test-Path $helperLog) { Write-Host (Get-Content -Raw $helperLog) }
           $smokeBack = RunApp 'rollback-beta-a'
           Need $smokeBack @('chromeStable', 'version')
-          if (!$smokeBack.chromeStable -or $smokeBack.version -ne '2.0.0-beta.8') { throw "Rollback did not start Beta A: $($smokeBack.version)" }
+          if (!$smokeBack.chromeStable -or $smokeBack.version -ne '2.0.0-beta.9') { throw "Rollback did not start Beta A: $($smokeBack.version)" }
           $idsBack = @(ProfileIds)
           Remove-Item (Join-Path $env:APPDATA 'azwah-multi-browser-ultimate/update-cache') -Recurse -Force -ErrorAction SilentlyContinue
           $lostBack = @($idsA | Where-Object { $_ -notin $idsBack })

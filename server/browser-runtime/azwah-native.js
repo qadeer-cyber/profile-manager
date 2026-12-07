@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Server } from 'proxy-chain';
 import { db, getSetting, setSetting } from '../db.js';
 import { geoIpCredentials } from '../geoip-settings.js';
-import { resolveProxyLocationWithRetry } from '../proxy-location.js';
+import { proxyExitRotated, resolveProxyLocationWithRetry } from '../proxy-location.js';
 import { isAlive, killTree } from '../proc.js';
 import { isPackaged, azwahNativeTestAvailable } from '../testflags.js';
 import { nativeIdentityArgs, nativeIdentityFor, noiseSeedsFor } from './native-identity.js';
@@ -319,14 +319,15 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
           }
           if (invalidated) return;
           if (!assignmentCurrent()) throw error('The assigned proxy changed.');
-          rotation = ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(key => current[key] !== location[key]);
+          // Only a changed timezone/country (what is fixed into the browser at launch) closes the browser. A plain IP
+          // rotation or small coordinate drift within the same timezone/country is normal and keeps the browser open.
+          rotation = proxyExitRotated(current, location, { strict: getSetting('strictProxyExitPinning', false) });
           if (rotation) throw error('The proxy exit identity changed.');
-          if (current.expiresAt !== location.expiresAt) {
-            location = { ...current, browserExitVerifiedAt: location.browserExitVerifiedAt,
-              nativeTimezoneVerifiedAt: location.nativeTimezoneVerifiedAt };
-            delete location.browserVerifiedAt;
-            setSetting(locationKey, location);
-          }
+          // Not a real identity change: keep the stored exit (IP/coordinates) current for the badge and next check.
+          location = { ...current, browserExitVerifiedAt: location.browserExitVerifiedAt,
+            nativeTimezoneVerifiedAt: location.nativeTimezoneVerifiedAt };
+          delete location.browserVerifiedAt;
+          setSetting(locationKey, location);
           lastProbe = Date.now();
         }
       } catch {

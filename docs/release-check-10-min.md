@@ -36,5 +36,10 @@ Pehle: app ka version number note karein (update card par ya Settings mein).
 ## 6. Proxy speed (1 min)
 1. Proxies page par **Test** dabayein. Profile table mein proxy ke saath `ms` dikhe. 1200 ms se upar badge peela hota hai.
 
+## 7. Rotating proxy test (1 min)
+1. Agar koi rotating proxy hai (IP khud badalta rehta hai), us wali profile start karein.
+2. 3–4 minute khula chhod dein. **Browser khula rehna chahiye** — baar baar band/restart nahi hona chahiye. (Sirf mulk ya timezone badalne par hi restart hota hai.)
+3. Location badge IP badalta rahe to theek hai; browser band na ho.
+
 ---
 Result is format mein bhejein: `version, Windows 10/11, RAM, 1✅ 2✅ 3❌ ...` aur ❌ wale points ki details.

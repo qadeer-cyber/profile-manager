@@ -187,6 +187,8 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
           <option value={0}>Never (test by hand)</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option>
         </select></label>
       <p className="muted">Each test is a small request through the proxy, so it uses a little of a metered plan. A proxy that fails is marked in the profile table and Strict profiles will not launch on it.</p>
+      <label className="check"><input type="checkbox" checked={!!s.strictProxyExitPinning} onChange={e => setS({ ...s, strictProxyExitPinning: e.target.checked })} /> Strict proxy exit: close the browser whenever the proxy exit IP or coordinates change</label>
+      <p className="muted">Off (recommended): the browser stays open while a rotating proxy changes its IP, and only closes if the timezone or country changes. Turn on only if each profile must stay on one fixed exit IP; with a rotating proxy the browser will keep closing.</p>
       <p className="muted">Latitude 5480 / 8 GiB defaults: 4 running profiles, 1 GiB free-memory guard, 2 parallel launches.</p>
     </section>
     <AutomationDriversPanel toast={toast} settings={s} onSettingsChange={setS} />
