@@ -59,7 +59,7 @@ async function open() {
   await ui.locator('main[data-shot="profiles"]').waitFor({ timeout: 60000 });
   const info = await ui.evaluate(() => window.pm.appInfo());
   assert.equal(info.packaged, true);
-  assert.equal(info.version, '2.0.0-beta.4');
+  assert.equal(info.version, '2.0.0-beta.9');
   assert.equal(path.resolve(info.userData), data);
 }
 async function api(method, route, body, status = 200) {

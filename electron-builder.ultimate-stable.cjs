@@ -12,7 +12,7 @@ module.exports = {
   ...base,
   productName: 'AZWAH',
   win: { ...base.win, icon: 'assets/azwah.ico', signAndEditExecutable: true },
-  extraMetadata: { ...base.extraMetadata, azwahChromiumRuntime: 'stable-chrome', azwahProductName: 'AZWAH', version: '2.0.0-beta.4' },
+  extraMetadata: { ...base.extraMetadata, azwahChromiumRuntime: 'stable-chrome', azwahProductName: 'AZWAH', version: '2.0.0-beta.9' },
   extraResources: [
     ...base.extraResources.filter(({ to }) => !['browsers', 'privacy-engine', 'native-chromium'].includes(to)),
     { from: 'build/geoip-dbip', to: 'geoip-dbip' },
@@ -20,5 +20,5 @@ module.exports = {
     ...(includeNative ? [{ from: nativeStage, to: 'native-chromium' }] : []),
   ],
   directories: { ...base.directories, output: 'release-ultimate-stable' },
-  nsis: { ...base.nsis, shortcutName: 'AZWAH', artifactName: 'Azwah-Setup-x64.exe' },
+  nsis: { ...base.nsis, shortcutName: 'AZWAH', artifactName: 'Azwah-Setup-x64.exe', include: 'installer/azwah-install.nsh' },
 };

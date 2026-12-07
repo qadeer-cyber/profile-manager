@@ -19,3 +19,21 @@ test('only crash lines are reported, without URLs, paths or long numbers', () =>
   assert.deepEqual(nativeCrashLines(path.join(dir, 'missing')), []);
   assert.ok(NATIVE_LOG_ARGS.includes('--log-level=2'), 'ERROR and FATAL only, never INFO console messages');
 });
+
+test('crashLogFollower reports only crash lines written after it started, once', async () => {
+  const { crashLogFollower } = await import('../server/browser-runtime/native-crash-log.js');
+  const fsm = await import('node:fs'); const osm = await import('node:os'); const pm = await import('node:path');
+  const dir = fsm.mkdtempSync(pm.join(osm.tmpdir(), 'cf-'));
+  const log = pm.join(dir, 'chrome_debug.log');
+  fsm.writeFileSync(log, '[1:2:ERROR] old\n[3:4:FATAL:layout_grid.cc(137)] Check failed: old one\n');
+  const f = crashLogFollower(dir);
+  assert.deepEqual(f.poll(), []);
+  fsm.appendFileSync(log, '[5:6:ERROR] noise https://shop.example/admin\n[7:8:FATAL:layout_grid.cc(137)] Check failed: HasCachedPlacementData() at https://admin.shopify.com/x\n');
+  const lines = f.poll();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /Check failed: HasCachedPlacementData\(\)/);
+  assert.doesNotMatch(lines[0], /shopify\.com/);
+  assert.deepEqual(f.poll(), []);
+  fsm.writeFileSync(log, '[9:9:FATAL] Check failed: new log\n');
+  assert.equal(f.poll().length, 1);
+});
