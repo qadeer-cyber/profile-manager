@@ -148,6 +148,41 @@ function ProfilePicker({ profiles, selected, onSelect, loadError }) {
 const statusLabel = p => ({ running: 'Running', stopped: 'Stopped', error: 'Error' })[statusOf(p)];
 
 // ---------- main component ----------
+// Pre-launch consistency: a static score for the selected profile (no browser needed). Fetches /consistency and
+// shows the grade plus any findings with their fixes. Re-fetches whenever the selected profile changes.
+const CONSISTENCY_SEV = { risk: 'Risk', warn: 'Check', ok: 'OK' };
+function ConsistencyCard({ profileId }) {
+  const [state, setState] = useState({ status: 'loading' });
+  const reload = useCallback(async () => {
+    setState({ status: 'loading' });
+    try { setState({ status: 'ok', data: await api(`/api/profiles/${profileId}/consistency`) }); }
+    catch (e) { setState({ status: 'error', error: e }); }
+  }, [profileId]);
+  useEffect(() => { reload(); }, [reload]);
+  const d = state.data;
+  const issues = d ? d.findings.filter(f => f.severity !== 'ok') : [];
+  return <Card title="Consistency check" id="pd-consistency">
+    <p className="muted small">Checked before launch: does this profile's identity agree with its proxy and with itself? No browser is opened.</p>
+    {state.status === 'loading' && <p className="muted">Checking…</p>}
+    {state.status === 'error' && <p className="err-text small" role="alert">Couldn’t check consistency.</p>}
+    {state.status === 'ok' && d && <>
+      <div className={'cons-score cons-' + d.grade}>
+        <strong>{d.score}</strong><span>/100</span>
+        <span className={'cons-grade cons-' + d.grade}>{d.grade}</span>
+        {!issues.length && <span className="muted small">No problems found.</span>}
+      </div>
+      {issues.length > 0 && <ul className="cons-findings">
+        {issues.map(f => <li key={f.id} className={'cons-finding cons-' + f.severity}>
+          <span className={'cons-badge cons-' + f.severity}>{CONSISTENCY_SEV[f.severity] || f.severity}</span>
+          <span className="cons-body"><span className="cons-summary">{f.summary}</span>
+            {f.fix && <span className="cons-fix muted small">Fix: {f.fix}</span>}</span>
+        </li>)}
+      </ul>}
+      <button className="small" onClick={reload}>Re-check</button>
+    </>}
+  </Card>;
+}
+
 export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
   const toast = useToast();
   const [profiles, setProfiles] = useState([]), [loadError, setLoadError] = useState(false);
@@ -245,6 +280,8 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
         </> : <p className="muted">Choose a profile to see its diagnostics. Selecting a profile doesn’t inspect it.</p>}
       </div>
     </div>
+
+    {profile && <ConsistencyCard key={selected} profileId={selected} />}
 
     {evidence && <Card title="Privacy evidence" id="pd-privacy-evidence">
       <p className="muted small">Results describe this profile. Controlled CI tests do not verify your current network.</p>

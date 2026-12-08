@@ -81,14 +81,22 @@ export function assessProfileConsistency({
   const proxyCountry = proxyLocation && /^[A-Z]{2}$/.test(proxyLocation.country || '') ? proxyLocation.country : null;
 
   // 1. Proxy present but WebRTC not restricted — the real IP can leak past the proxy over WebRTC. The single most
-  //    common way a proxied profile is unmasked.
+  //    common way a proxied profile is unmasked. Only "disable_non_proxied_udp" forces WebRTC's UDP through the proxy;
+  //    "default_public_interface_only" hides the LAN IP but still gathers public candidates over the default (non-
+  //    proxied) route, so the real public IP can still leak; every other mode (default, both-interfaces, or the browser
+  //    default) exposes the real IP outright.
   if (hasProxy) {
-    if (!webrtc || webrtc.mode === 'browser_default') {
-      findings.push(finding('webrtc_leak', 'risk',
-        'This profile uses a proxy but WebRTC is left at the browser default, so the real IP can leak past the proxy.',
-        'Set WebRTC to "Disable non-proxied UDP" for this profile.'));
+    const mode = (webrtc && webrtc.mode) || 'browser_default';
+    if (mode === 'disable_non_proxied_udp') {
+      findings.push(finding('webrtc_leak', 'ok', 'WebRTC is restricted to the proxy, so the real IP does not leak past it.'));
+    } else if (mode === 'default_public_interface_only') {
+      findings.push(finding('webrtc_leak', 'warn',
+        'WebRTC hides the local network IP, but public candidates still use the default route, so the real public IP can leak past the proxy.',
+        'Set WebRTC to "Disable non-proxied UDP" so all WebRTC traffic goes through the proxy.'));
     } else {
-      findings.push(finding('webrtc_leak', 'ok', 'WebRTC is restricted, so the real IP does not leak past the proxy.'));
+      findings.push(finding('webrtc_leak', 'risk',
+        'This profile uses a proxy but WebRTC is not forced through it, so the real IP can leak past the proxy.',
+        'Set WebRTC to "Disable non-proxied UDP" for this profile.'));
     }
   }
 

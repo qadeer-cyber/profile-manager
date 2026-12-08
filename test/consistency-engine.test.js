@@ -29,6 +29,20 @@ test('proxy with browser-default WebRTC is a risk (real IP can leak)', () => {
   assert.ok(r.score <= 70);
 });
 
+test('WebRTC modes that still leak are graded honestly', () => {
+  const proxyBits = { proxy: { host: '1.2.3.4', port: 8080 }, proxyLocation: US, browserSettings: { timezoneId: 'America/New_York', languages: ['en-US'], locale: 'en-US' } };
+  const sev = mode => assessProfileConsistency({ ...proxyBits, advanced: { runtime: 'azwah-native' }, webrtc: { mode } })
+    .findings.find(x => x.id === 'webrtc_leak').severity;
+  // Only disable_non_proxied_udp forces WebRTC through the proxy.
+  assert.equal(sev('disable_non_proxied_udp'), 'ok');
+  // Hides the LAN IP but the real public IP can still leak over the default route.
+  assert.equal(sev('default_public_interface_only'), 'warn');
+  // These expose the real IP outright.
+  assert.equal(sev('default'), 'risk');
+  assert.equal(sev('default_public_and_private_interfaces'), 'risk');
+  assert.equal(sev('browser_default'), 'risk');
+});
+
 test('timezone that disagrees with the proxy exit is a warning; following the proxy is ok', () => {
   const mismatch = assessProfileConsistency({
     browserSettings: { timezoneId: 'Europe/Berlin' },
