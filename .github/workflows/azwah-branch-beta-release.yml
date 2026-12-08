@@ -85,19 +85,17 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.9 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.10 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Rotating proxy ke sath browser baar baar band hone ka masla theek: ab jab proxy sirf apna IP badalta hai (same mulk, same timezone) to browser khula rehta hai, band nahi hota
-          - Browser ab tabhi band/dubara chalta hai jab proxy ka exit mulk ya timezone sach-much badle (identity badalne par), warna chalta rehta hai
-          - Agar kisi ko har profile ek hi fixed exit IP par chahiye to Settings mein "Strict proxy exit" on kar sakte hain (rotating proxy ke sath yeh on karne par browser phir band hota rahega — is liye default off hai)
+          - Browser crash hone par profile khud dubara chal sakta hai (Settings > "Auto-restart a profile if its browser crashes", default band). Agar baar baar crash ho (5 minute mein 3 dafa) to auto-restart ruk jata hai aur aapko bata deta hai — hamesha loop nahi chalta.
+          - Profile launch ab tez: AZWAH Chromium ki badi file har launch par poori dubara verify nahi hoti, sirf jab file badle (update ke baad). Laptop par har launch se kuch second bachte hain.
 
-          - Fixed: with a rotating proxy the browser was closing and relaunching repeatedly (often about once a minute). The proxy-exit check treated any change in exit IP or coordinates as a different location and restarted the profile. It now restarts only when the exit's timezone or country actually changes (a real identity change); a plain IP rotation inside the same country/timezone keeps the browser open, and the stored IP/coordinates are refreshed quietly so the location badge stays current. Both runtimes (AZWAH Chromium and Chrome Stable) are fixed.
-          - New setting "Strict proxy exit" (Settings, default OFF): when on, the browser closes whenever the exit IP or coordinates change — only for profiles that must stay on one fixed exit IP. With a rotating proxy, leave it off or the browser will keep closing.
-          - Includes everything in beta.8: delta updates (only the changed part downloads), the installer seeding its own update cache, the github.com release-feed fallback for "could not reach the release feed", and interface zoom (Settings > Appearance, or Ctrl +/-/0).
-          - Builds on beta.7's updater (background download, resume after a dropped connection, progress with speed and time left, restart running profiles after an update, go back to the previous version).
-          - Updates from beta.8 are small deltas; updating from beta.7 may still be a full download.
-          - Includes everything in beta.8. Updates from beta.8 with "Install and restart".
+          - Auto-restart on crash (Settings, default OFF): if a browser closes unexpectedly (a crash — not you closing it and not a Stop), the profile is relaunched automatically. A crash-loop guard stops after 3 crashes within 5 minutes and tells you, so it never loops forever. A proxy-driven relaunch is not treated as a crash.
+          - Faster launches: the bundled AZWAH Chromium binary (chrome.exe + chrome.dll, hundreds of MB) was fully SHA-256 verified on every launch. It is now verified once and the result reused while the file is unchanged; it is re-verified whenever the binary changes (after an update), so the integrity check is preserved. This removes seconds of disk work from each launch on a typical laptop.
+          - Includes everything in beta.9: the rotating-proxy fix (the browser stays open while a rotating proxy only changes its IP; it closes only on a real timezone/country change), the "Strict proxy exit" setting, delta updates, the installer seeding its own update cache, the github.com release-feed fallback, and interface zoom.
+          - Updates from beta.8/beta.9 are small deltas.
+          - Includes everything in beta.9. Updates from beta.9 with "Install and restart".
           - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
