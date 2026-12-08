@@ -1,0 +1,83 @@
+/* AZWAH compact density — loaded last, after calm.css.
+   The premium skin (premium.css) sets a very large scale: a 46px page title, an 84px top bar, a 262px sidebar,
+   15.5px nav rows and 42px toolbar buttons. On a real laptop that reads as oversized. This layer tightens the whole
+   scale to a dense, professional layout (Multilogin-style) while keeping calm.css's flat colours and the existing
+   structure. It only changes sizes, spacing and a few decorative flourishes — no colours, no component markup.
+   Interface zoom (Settings > Appearance) still multiplies on top of this. */
+
+/* ---------- base type ---------- */
+.app.shell{font-size:13px;line-height:1.4}
+
+/* ---------- top bar: slimmer ---------- */
+.app.shell .topbar{height:56px;padding:8px 16px 0 14px;gap:12px}
+.app.shell .brand .logo{width:34px;height:34px;border-radius:9px;box-shadow:0 0 10px rgba(70,130,255,.3)}
+.app.shell .brand-name{font-size:17px;font-weight:750;letter-spacing:.06em}
+.app.shell .brand-sub{font-size:11px}
+.app.shell .top-live{top:64px;left:252px;height:28px;padding:0 12px;font-size:12px}
+.app.shell .top-live .live-dot{width:8px;height:8px}
+.app.shell .top-meta{gap:8px}
+.app.shell .top-edition{height:30px;padding:0 14px 0 12px;font-size:12.5px;gap:7px;box-shadow:0 0 12px rgba(243,193,90,.2),inset 0 0 8px rgba(243,193,90,.1)}
+.app.shell .top-chips{height:30px;padding:0 4px}
+.app.shell .top-chips :is(.top-updates,.edition-pill){height:24px;padding:0 10px;font-size:12.5px;gap:6px}
+.app.shell .top-meta .seg{height:30px;padding:3px}
+.app.shell .top-meta .seg button{height:24px;padding:0 10px;font-size:12.5px}
+
+/* ---------- sidebar: narrower, tighter rows ---------- */
+.app.shell .side{width:214px;border-radius:16px;padding:12px 10px 10px}
+.app.shell .side-section{font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;margin:12px 8px 4px;opacity:.7}
+.app.shell .side .nav{min-height:34px;gap:10px;padding:0 10px;font-size:13px;font-weight:550;border-radius:9px}
+.app.shell .side .nav .i{width:17px;height:17px}
+.app.shell .side .nav .count{min-width:22px;padding:1px 7px;font-size:11px}
+.app.shell .profile-scopes summary{min-height:34px;padding:0 10px;font-size:13px}
+
+/* ---------- content: tighter top padding, smaller generic titles ---------- */
+.app.shell .content{padding:20px 20px 20px 16px}
+.app.shell .page-head h1,.app.shell .content>header h1{font-size:20px}
+.app.shell .content>header p,.app.shell .page-head p{font-size:13px}
+
+/* ---------- Profiles hero: a compact header, no giant title, no mountain art ---------- */
+.app.shell .hero{padding:12px 16px;margin:0 0 12px;border-radius:14px;column-gap:14px;grid-template-columns:1fr;grid-template-areas:"text" "cards" "problems"}
+.app.shell .hero-art{display:none}
+.app.shell .hero-text{max-width:none}
+.app.shell .hero-text::before{display:none}
+.app.shell .hero-text h1{font-size:20px;font-weight:700;letter-spacing:-.01em;text-shadow:none}
+.app.shell .hero-text p{font-size:12.5px;margin:3px 0 10px}
+
+/* ---------- stat cards: small summary row ---------- */
+.app.shell .hero-cards{gap:10px}
+.app.shell .stat-card{padding:9px 12px;gap:10px;border-radius:12px}
+.app.shell .stat-icon{width:32px;height:32px;box-shadow:0 0 10px rgba(70,130,255,.35),inset 0 0 0 1px rgba(255,255,255,.25)}
+.app.shell .stat-icon svg{width:16px;height:16px}
+.app.shell .stat-text strong{font-size:19px;font-weight:720}
+.app.shell .stat-text span{font-size:12px}
+.app.shell .stat-caption{font-size:11px}
+.app.shell .stat-spark .spark{height:30px;width:min(110px,100%)}
+
+/* ---------- hero problem chips ---------- */
+.app.shell .hero-chip{padding:3px 10px;font-size:12px}
+
+/* ---------- profiles card: toolbar + table + footer, denser ---------- */
+.app.shell .profile-card{border-radius:16px;padding:12px}
+.app.shell .profile-card .profile-toolbar{padding:8px 10px;margin:0 0 10px;border-radius:12px}
+.app.shell .profile-toolbar .split-btn>.primary,.app.shell .profile-toolbar .split-caret{height:34px;font-weight:700}
+.app.shell .profile-toolbar .split-btn>.primary{padding:0 16px;font-size:13.5px}
+.app.shell .profile-toolbar .quick-btn{height:34px;border-radius:10px;padding:0 13px;font-size:13px}
+.app.shell .tool-group{height:34px;padding:2px 5px;border-radius:10px}
+.app.shell .profile-toolbar .search input{height:34px;border-radius:10px;font-size:13px}
+.app.shell .profile-card .tool{border-radius:8px}
+.app.shell .profile-card .table-wrap{border-radius:12px}
+.app.shell .profiles thead th{font-size:11.5px;padding-top:9px;padding-bottom:9px}
+.app.shell .profiles tbody td{padding-top:7px;padding-bottom:7px}
+.app.shell .profiles .name-line .name{font-size:13px;font-weight:650}
+.app.shell .profiles .run-btn{width:30px;height:28px;border-radius:8px}
+.app.shell .profile-card .pager{padding:10px 2px 0}
+.app.shell .profile-card .pager .pager-info{padding:6px 12px;font-size:12.5px}
+
+/* ---------- generic panels/cards: slightly tighter radius ---------- */
+.app.shell :is(.panel,.card){border-radius:14px}
+
+/* ---------- narrow windows: keep the trimmed sidebar ---------- */
+@media (max-width:1180px){
+  .app.shell .side{width:190px}
+  .app.shell .top-live{left:210px}
+}
