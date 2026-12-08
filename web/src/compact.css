@@ -13,7 +13,8 @@
 .app.shell .brand .logo{width:34px;height:34px;border-radius:9px;box-shadow:0 0 10px rgba(70,130,255,.3)}
 .app.shell .brand-name{font-size:17px;font-weight:750;letter-spacing:.06em}
 .app.shell .brand-sub{font-size:11px}
-.app.shell .top-live{top:64px;left:252px;height:28px;padding:0 12px;font-size:12px}
+/* Status pill sits in the free space of the top bar (not over the page title below it). */
+.app.shell .top-live{top:15px;left:330px;height:26px;padding:0 12px;font-size:12px}
 .app.shell .top-live .live-dot{width:8px;height:8px}
 .app.shell .top-meta{gap:8px}
 .app.shell .top-edition{height:30px;padding:0 14px 0 12px;font-size:12.5px;gap:7px;box-shadow:0 0 12px rgba(243,193,90,.2),inset 0 0 8px rgba(243,193,90,.1)}
@@ -35,26 +36,23 @@
 .app.shell .page-head h1,.app.shell .content>header h1{font-size:20px}
 .app.shell .content>header p,.app.shell .page-head p{font-size:13px}
 
-/* ---------- Profiles hero: a compact header, no giant title, no mountain art ---------- */
-.app.shell .hero{padding:12px 16px;margin:0 0 12px;border-radius:14px;column-gap:14px;grid-template-columns:1fr;grid-template-areas:"text" "cards" "problems"}
-.app.shell .hero-art{display:none}
-.app.shell .hero-text{max-width:none}
-.app.shell .hero-text::before{display:none}
-.app.shell .hero-text h1{font-size:20px;font-weight:700;letter-spacing:-.01em;text-shadow:none}
-.app.shell .hero-text p{font-size:12.5px;margin:3px 0 10px}
-
-/* ---------- stat cards: small summary row ---------- */
-.app.shell .hero-cards{gap:10px}
-.app.shell .stat-card{padding:9px 12px;gap:10px;border-radius:12px}
-.app.shell .stat-icon{width:32px;height:32px;box-shadow:0 0 10px rgba(70,130,255,.35),inset 0 0 0 1px rgba(255,255,255,.25)}
-.app.shell .stat-icon svg{width:16px;height:16px}
-.app.shell .stat-text strong{font-size:19px;font-weight:720}
-.app.shell .stat-text span{font-size:12px}
-.app.shell .stat-caption{font-size:11px}
-.app.shell .stat-spark .spark{height:30px;width:min(110px,100%)}
-
-/* ---------- hero problem chips ---------- */
-.app.shell .hero-chip{padding:3px 10px;font-size:12px}
+/* ---------- Profiles header: a slim, table-first bar (Multilogin-style) ---------- */
+/* One row: title on the left, compact counters on the right. No mountain art, no big summary cards, flat surface. */
+.app.shell .hero.hero-slim{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  padding:8px 2px;margin:0 0 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--text);overflow:visible}
+.app.shell .hero.hero-slim::before,.app.shell .hero.hero-slim .hero-art{display:none}
+.app.shell .hero-slim .hero-text{max-width:none}
+.app.shell .hero-slim .hero-text::before{display:none}
+.app.shell .hero-slim .hero-text h1{font-size:19px;font-weight:700;letter-spacing:-.01em;color:var(--text);text-shadow:none;margin:0}
+.app.shell .hero-slim .hero-text p{font-size:12px;color:var(--text-2);margin:1px 0 0}
+.app.shell .hero-slim .hero-counts{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.app.shell .hero-slim .hero-count{display:inline-flex;align-items:baseline;gap:6px;padding:5px 12px;border-radius:9px;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--text-2);font:inherit;font-size:12px;line-height:1}
+.app.shell .hero-slim button.hero-count{cursor:pointer}
+.app.shell .hero-slim button.hero-count:hover{background:var(--hover);color:var(--text)}
+.app.shell .hero-slim .hero-count strong{font-size:15px;font-weight:700;color:var(--text)}
+.app.shell .hero-slim .hero-count.hero-problem.err strong{color:var(--bad)}
+.app.shell .hero-slim .hero-count.hero-problem.proxy strong{color:var(--warn)}
 
 /* ---------- profiles card: toolbar + table + footer, denser ---------- */
 .app.shell .profile-card{border-radius:16px;padding:12px}
@@ -79,5 +77,5 @@
 /* ---------- narrow windows: keep the trimmed sidebar ---------- */
 @media (max-width:1180px){
   .app.shell .side{width:190px}
-  .app.shell .top-live{left:210px}
+  .app.shell .top-live{left:300px}
 }
