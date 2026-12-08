@@ -90,44 +90,24 @@ export function ProxiesPage() {
       <div className="search"><Icon name="search" /><input type="search" placeholder="Search name, host, username, tags…" value={q} onChange={e => setQ(e.target.value)} /></div>
       <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Status filter"><option value="">Any status</option><option value="ok">Working</option><option value="failed">Failing</option><option value="untested">Untested</option></select>
       <select value={tag} onChange={e => setTag(e.target.value)} aria-label="Tag filter"><option value="">All tags</option><option value="template">Templates only</option>{tags.filter(t => t !== 'template').map(t => <option key={t}>{t}</option>)}</select>
+      {!!lib.list.length && <label className="proxy-selectall"><input type="checkbox" aria-label="Select all" checked={S.all} ref={el => el && (el.indeterminate = S.some)} onChange={S.toggleAll} /> Select all</label>}
     </div>
     {S.sel.size > 0 && <div className="bulkbar"><strong>{S.sel.size} selected</strong>
       <button onClick={() => test([...S.sel])}><Icon name="bolt" /> Test</button>
       <button className="ghost-danger" onClick={() => setDialog({ kind: 'bulk-delete' })}><Icon name="trash" /> Delete</button>
       <button className="ghost" onClick={S.clear}>Clear</button></div>}
     <PageError message={lib.available && lib.error ? lib.error : null} />
-    <div className="table-wrap"><table className="grid"><thead><tr>
-      <th className="cb"><input type="checkbox" aria-label="Select all" checked={S.all} ref={el => el && (el.indeterminate = S.some)} onChange={S.toggleAll} /></th>
-      <th>Status</th><th>Name</th><th>Address</th><th>Auth</th><th>Tags</th><th>Profiles</th><th>Last test</th><th></th></tr></thead><tbody>
-      {lib.list.map(p => { const st = p.lastTest?.status || 'untested'; return <tr key={p.id} className={S.sel.has(p.id) ? 'selected' : ''}>
-        <td className="cb"><input type="checkbox" aria-label={'Select ' + p.name} checked={S.sel.has(p.id)} onChange={() => S.toggle(p.id)} /></td>
-        <td><span className={'status ' + (testing[p.id] ? 'testing' : ({ ok: 'running', failed: 'error' }[st] || 'stopped'))}><i />{testing[p.id] ? 'Testing' : { ok: 'Working', failed: 'Failing', untested: 'Untested' }[st]}</span></td>
-        <td className="name">{p.name}</td>
-        <td className="mono-sm">{p.type}://{p.host}:{p.port}</td>
-        <td>{p.username ? <span title={p.hasPassword ? 'Username and password' : 'Username only'}><Icon name="lock" size={12} /> {p.username}</span> : <span className="muted">None</span>}</td>
-        <td>{p.tags.map(t => <button key={t} className="tag" onClick={() => setTag(t)}>{t}</button>)}</td>
-        <td>{p.assignedProfiles || <span className="muted">0</span>}</td>
-        <td className="small">{p.lastTest?.testedAt ? <>{st === 'ok' ? <span className="ok-text">{p.lastTest.ip} · {p.lastTest.latencyMs} ms</span> : <span className="err-text">{proxyErrorLabel(p.lastTest.error)}</span>}
-          <div className="muted">{new Date(p.lastTest.testedAt).toLocaleString()}</div></> : <span className="muted">Never</span>}</td>
-        <td className="actions"><button disabled={testing[p.id]} onClick={() => test([p.id])}><Icon name="bolt" /> Test</button>
-          <button className="icon-btn" aria-label={'History ' + p.name} title="Latency history" onClick={() => setDialog({ kind: 'history', data: p })}><Icon name="diagnostics" /></button>
-          {p.tags.includes('template') ? <button className="icon-btn" title="Create live proxy from template" aria-label={'Instantiate ' + p.name} onClick={async () => {
-            try {
-              await api(`/api/proxies/templates/${p.id}/instantiate`, { method: 'POST', body: { name: p.name.replace(/template/i, '').trim() || `${p.name} live` } });
-              toast('Live proxy created from template', 'success'); lib.reload();
-            } catch (e) { toast(e.message, 'error'); }
-          }}><Icon name="plus" /></button> : <button className="icon-btn" aria-label={'Duplicate ' + p.name} title="Duplicate as template preset" onClick={async () => {
-            try {
-              await api(`/api/proxies/${p.id}/duplicate`, { method: 'POST', body: { name: `${p.name} template`, asTemplate: true } });
-              toast('Template preset created', 'success'); lib.reload();
-            } catch (e) { toast(e.message, 'error'); }
-          }}><Icon name="copy" /></button>}
-          <button className="icon-btn" aria-label={'Edit ' + p.name} title="Edit" onClick={() => setDialog({ kind: 'edit', data: p })}><Icon name="edit" /></button>
-          <button className="icon-btn danger" aria-label={'Delete ' + p.name} title="Delete" onClick={() => remove(p, false)}><Icon name="trash" /></button></td>
-      </tr>; })}
-      {lib.available && !lib.list.length && <tr><td colSpan="9" className="empty"><EmptyState {...emptyState('proxies', { filtered: Boolean(q || status || tag) })}
-        onAction={a => a === 'clear-filters' ? (setQ(''), setStatus(''), setTag('')) : a === 'add' ? setDialog({ kind: 'edit', data: null }) : setDialog({ kind: 'import' })} /></td></tr>}
-    </tbody></table></div>
+    <div className="proxy-cards">
+      {lib.list.map(p => <ProxyCard key={p.id} p={p} testing={!!testing[p.id]} selected={S.sel.has(p.id)}
+        onToggle={() => S.toggle(p.id)} onTest={() => test([p.id])} onTag={setTag}
+        onHistory={() => setDialog({ kind: 'history', data: p })} onEdit={() => setDialog({ kind: 'edit', data: p })}
+        onDelete={() => remove(p, false)}
+        onInstantiate={async () => { try { await api(`/api/proxies/templates/${p.id}/instantiate`, { method: 'POST', body: { name: p.name.replace(/template/i, '').trim() || `${p.name} live` } }); toast('Live proxy created from template', 'success'); lib.reload(); } catch (e) { toast(e.message, 'error'); } }}
+        onDuplicate={async () => { try { await api(`/api/proxies/${p.id}/duplicate`, { method: 'POST', body: { name: `${p.name} template`, asTemplate: true } }); toast('Template preset created', 'success'); lib.reload(); } catch (e) { toast(e.message, 'error'); } }}
+      />)}
+      {lib.available && !lib.list.length && <div className="proxy-cards-empty"><EmptyState {...emptyState('proxies', { filtered: Boolean(q || status || tag) })}
+        onAction={a => a === 'clear-filters' ? (setQ(''), setStatus(''), setTag('')) : a === 'add' ? setDialog({ kind: 'edit', data: null }) : setDialog({ kind: 'import' })} /></div>}
+    </div>
     <ProviderPanel onChanged={lib.reload} />
     {dialog?.kind === 'history' && <LatencyHistory proxy={dialog.data} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'edit' && <ProxyEditor proxy={dialog.data} templateMode={!!dialog.template} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); lib.reload(); }} />}
@@ -136,6 +116,80 @@ export function ProxiesPage() {
     {dialog?.kind === 'bulk-delete' && <Confirm title={`Delete ${plural(selected.length, 'proxy')}`} danger confirmLabel="Delete" message={`Delete ${plural(selected.length, 'proxy')}? Any profiles using them switch to a direct connection.`}
       onConfirm={async () => { const r = await runAll(selected, p => api(`/api/proxies/${p.id}?force=1`, { method: 'DELETE' })); toast(`Deleted ${r.ok}${r.failed.length ? `, ${r.failed.length} failed` : ''}`, r.failed.length ? 'error' : 'success'); lib.reload(); }} onClose={() => setDialog(null)} />}
   </>;
+}
+
+// A health score 0-100 from the last test: lower latency scores higher. Failing/untested have no score (ring shows a mark).
+function healthScore(p) {
+  if (p.lastTest?.status !== 'ok') return null;
+  const ms = p.lastTest.latencyMs || 0;
+  return Math.max(5, Math.min(100, Math.round(100 - Math.min(80, ms / 3))));
+}
+// Two-letter country code (from a provider's own metadata, when present) to a flag emoji. No guessing from IP.
+function flagEmoji(cc) {
+  if (typeof cc !== 'string' || !/^[A-Za-z]{2}$/.test(cc)) return '';
+  return String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+function proxyCountry(p) { return p.providerMeta?.countryCode || p.providerMeta?.country || ''; }
+
+// Mini bar chart of recent health checks (oldest→newest). Failing checks show as short red bars. Empty when untested.
+function CardSparkline({ series }) {
+  if (!Array.isArray(series) || !series.length) return <span className="pcard-spark empty" aria-hidden="true" />;
+  const oks = series.filter(s => s.status === 'ok' && s.latencyMs).map(s => s.latencyMs);
+  const max = Math.max(1, ...oks);
+  return <span className="pcard-spark" role="img" aria-label="Recent latency checks">
+    {series.map((s, i) => {
+      const bad = s.status !== 'ok';
+      const h = bad ? 5 : Math.max(3, Math.round((s.latencyMs / max) * 20));
+      return <span key={i} className={bad ? 'bad' : ''} style={{ height: h + 'px' }} />;
+    })}
+  </span>;
+}
+
+function ProxyCard({ p, testing, selected, onToggle, onTest, onTag, onHistory, onEdit, onDelete, onInstantiate, onDuplicate }) {
+  const st = testing ? 'testing' : (p.lastTest?.status || 'untested');
+  const label = { ok: 'Working', failed: 'Failing', untested: 'Untested', testing: 'Testing' }[st];
+  const tone = { ok: 'ok', failed: 'bad', untested: 'idle', testing: 'idle' }[st];
+  const score = healthScore(p);
+  const isTemplate = p.tags.includes('template');
+  const cc = proxyCountry(p);
+  const ringP = st === 'ok' ? score : 0;
+  const ringText = testing ? '…' : st === 'ok' ? score : st === 'failed' ? '!' : '–';
+  return <article className={'pcard' + (selected ? ' selected' : '')}>
+    <label className="pcard-pick"><input type="checkbox" aria-label={'Select ' + p.name} checked={selected} onChange={onToggle} /></label>
+    <header className="pcard-head">
+      <div className={'pcard-ring ring-' + tone} style={{ '--p': ringP }}><b>{ringText}</b></div>
+      <div className="pcard-id">
+        <div className="pcard-name" title={p.name}>{p.name}</div>
+        <div className="pcard-tags">{p.tags.length ? p.tags.map(t => <button key={t} type="button" className="tag" onClick={() => onTag(t)}>{t}</button>) : <span className="muted small">No tags</span>}</div>
+      </div>
+      <span className={'pcard-status ' + tone}><i />{label}</span>
+    </header>
+    <div className="pcard-exit">
+      {cc && <span className="pcard-flag">{flagEmoji(cc)}</span>}
+      <span className="mono-sm">{p.type}://{p.host}:{p.port}</span>
+    </div>
+    <div className="pcard-line small">
+      {st === 'ok' && p.lastTest?.ip ? <span className="ok-text">{p.lastTest.ip}</span>
+        : st === 'failed' ? <span className="err-text">{proxyErrorLabel(p.lastTest.error)}</span>
+        : <span className="muted">Never tested</span>}
+      {p.lastTest?.testedAt && <span className="muted"> · {new Date(p.lastTest.testedAt).toLocaleDateString()}</span>}
+    </div>
+    <div className="pcard-metrics">
+      <div><span>Latency</span><b className={st === 'ok' ? 'ok-text' : ''}>{st === 'ok' ? p.lastTest.latencyMs + ' ms' : '—'}</b></div>
+      <div><span>Profiles</span><b>{p.assignedProfiles || 0}</b></div>
+      <div><span>Auth</span><b>{p.username ? <><Icon name="lock" size={11} /> yes</> : 'none'}</b></div>
+      <div className="pcard-trend"><span>Recent</span><CardSparkline series={p.latencySeries} /></div>
+    </div>
+    <footer className="pcard-foot">
+      <button className="pcard-test" disabled={testing} onClick={onTest}><Icon name="bolt" /> Test</button>
+      <button className="pcard-ghost" onClick={onHistory}><Icon name="diagnostics" /> History</button>
+      <button className="pcard-ghost" onClick={onEdit}><Icon name="edit" /> Edit</button>
+      {isTemplate
+        ? <button className="icon-btn" title="Create live proxy from template" aria-label={'Instantiate ' + p.name} onClick={onInstantiate}><Icon name="plus" /></button>
+        : <button className="icon-btn" title="Duplicate as template preset" aria-label={'Duplicate ' + p.name} onClick={onDuplicate}><Icon name="copy" /></button>}
+      <button className="icon-btn danger" title="Delete" aria-label={'Delete ' + p.name} onClick={onDelete}><Icon name="trash" /></button>
+    </footer>
+  </article>;
 }
 
 function ProxyEditor({ proxy, onClose, onSaved, templateMode = false }) {

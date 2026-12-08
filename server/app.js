@@ -1297,6 +1297,8 @@ function publicProxy(r) {
   return { id: r.id, name: r.name, type: r.type, host: r.host, port: r.port, username: r.username, hasPassword: !!r.password, tags: JSON.parse(r.tags),
     provider: r.provider || null, providerRef: r.provider_ref || null, providerMeta: safeProviderMeta(r.provider_meta),
     lastTest: { status: r.last_test_status ?? null, ip: r.last_test_ip ?? null, latencyMs: r.last_test_latency_ms ?? null, error: r.last_test_error ?? null, testedAt: r.last_tested_at ?? null },
+    // Recent health checks (oldest→newest) for the card sparkline. A small bounded slice, not the full history.
+    latencySeries: db.prepare('SELECT status, latency_ms AS latencyMs, tested_at AS testedAt FROM proxy_checks WHERE proxy_id=? ORDER BY tested_at DESC LIMIT 14').all(r.id).reverse(),
     trafficPolicy: getTrafficPolicy(r.id),
     assignedProfiles: db.prepare('SELECT COUNT(*) n FROM profiles WHERE proxy_id=?').get(r.id).n, createdAt: r.created_at, updatedAt: r.updated_at };
 }
