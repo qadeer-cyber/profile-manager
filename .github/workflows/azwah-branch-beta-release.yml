@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.10'
-  SOURCE_SHA: 0f30bb7689fc3b0ebf5c36340e7cd76e63113e35
-  ACCEPTANCE_RUN: '48051522627'
-  EXPECTED_SHA256: 'e388d9248c942bb85cfd9373bbf7f788b2eb9a7996dbe4ebd5910db504ae260b'
+  VERSION: '2.0.0-beta.11'
+  SOURCE_SHA: 1edafcc468b5da1e1aa8c4e0814805c9f4a688d3
+  ACCEPTANCE_RUN: '48134919891'
+  EXPECTED_SHA256: '6d00d6961047ebdaff6605b57ccf4ad4609caa02a78bdd4835786e4f88e1cc1e'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -85,17 +85,19 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.10 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.11 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Browser crash hone par profile khud dubara chal sakta hai (Settings > "Auto-restart a profile if its browser crashes", default band). Agar baar baar crash ho (5 minute mein 3 dafa) to auto-restart ruk jata hai aur aapko bata deta hai — hamesha loop nahi chalta.
-          - Profile launch ab tez: AZWAH Chromium ki badi file har launch par poori dubara verify nahi hoti, sirf jab file badle (update ke baad). Laptop par har launch se kuch second bachte hain.
+          - Naya compact UI (bilkul Multilogin jaisa): table-first profiles screen, chhote fonts aur spacing. Pehle wala bada/oversize look theek kar diya.
+          - Consistency check (Help and diagnostics > profile chuno): launch se pehle batata hai ke profile ki identity apne proxy aur khud se match karti hai ya nahi — koi browser khole baghair. Score 0-100 + har masle ki fix. WebRTC leak ki pehchान behtar ki: ab sirf "Disable non-proxied UDP" ko safe mana jata hai.
+          - Team sharing & roles (naya Team page): teammates ko encrypted sync relay ke zariye workspaces share karo. Har member ko ek-baar device token, aur per-workspace role ("Can view" / "Can edit"). Sirf kaun kaunsa workspace pull/push kar sakta hai — profiles, cookies ya proxy passwords kabhi share nahi hote.
+          - Pichhli releases ki har cheez shamil: crash par auto-restart (Settings, default band; 5 min mein 3 crash par ruk jata hai), tez launches (AZWAH Chromium sirf badalne par dubara verify hoti hai), rotating-proxy fix, "Strict proxy exit", delta updates aur interface zoom.
 
-          - Auto-restart on crash (Settings, default OFF): if a browser closes unexpectedly (a crash — not you closing it and not a Stop), the profile is relaunched automatically. A crash-loop guard stops after 3 crashes within 5 minutes and tells you, so it never loops forever. A proxy-driven relaunch is not treated as a crash.
-          - Faster launches: the bundled AZWAH Chromium binary (chrome.exe + chrome.dll, hundreds of MB) was fully SHA-256 verified on every launch. It is now verified once and the result reused while the file is unchanged; it is re-verified whenever the binary changes (after an update), so the integrity check is preserved. This removes seconds of disk work from each launch on a typical laptop.
-          - Includes everything in beta.9: the rotating-proxy fix (the browser stays open while a rotating proxy only changes its IP; it closes only on a real timezone/country change), the "Strict proxy exit" setting, delta updates, the installer seeding its own update cache, the github.com release-feed fallback, and interface zoom.
-          - Updates from beta.8/beta.9 are small deltas.
-          - Includes everything in beta.9. Updates from beta.9 with "Install and restart".
+          - New compact, table-first UI (Multilogin-style): smaller fonts and spacing; the previous oversized look is fixed.
+          - Consistency check (Help and diagnostics > pick a profile): before launch, a static 0-100 score for whether a profile's identity agrees with its proxy and with itself — no browser is opened — with a fix for each finding. WebRTC leak grading is now honest: only "Disable non-proxied UDP" counts as safe.
+          - Team sharing & roles (new Team page): share workspaces with teammates over the self-hosted encrypted sync relay. Each member gets a one-time device token and per-workspace roles ("Can view" = pull, "Can edit" = pull and push). Only who may pull or push which workspace is shared — never profiles, cookies, or proxy credentials.
+          - Includes everything from beta.10: auto-restart on crash (Settings, default OFF; crash-loop guard stops after 3 crashes in 5 minutes), faster launches (the bundled AZWAH Chromium is verified once and re-verified only when the binary changes), the rotating-proxy fix, "Strict proxy exit", delta updates, and interface zoom.
+          - Updates from beta.9/beta.10 are small deltas, applied with "Install and restart".
           - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
