@@ -21,14 +21,17 @@ test('rejects downgrade, draft, channel mismatch, unrelated releases and invalid
     wrongAsset, wrongDigest], '0.5.0', 'beta'), null);
 });
 test('coalesces concurrent checks and keeps offline errors recoverable', async () => {
-  let attempts = 0;
-  const checker = createUpdateChecker({ version: '0.5.0-beta.1', channel: 'beta', fetchRelease: async () => {
-    if (++attempts === 1) throw new Error('offline');
-    return { ok: true, json: async () => [release('0.5.0-beta.2')] };
+  let apiAttempts = 0;
+  const checker = createUpdateChecker({ version: '0.5.0-beta.1', channel: 'beta', fetchRelease: async url => {
+    if (String(url).startsWith('https://api.github.com/')) {
+      if (++apiAttempts === 1) throw new Error('offline');
+      return { ok: true, json: async () => [release('0.5.0-beta.2')] };
+    }
+    throw new Error('offline'); // github.com fallback also offline on the first round
   } });
   const first = checker.check();
-  assert.equal(checker.check(), first);
+  assert.equal(checker.check(), first); // concurrent checks coalesce
   assert.equal((await first).status, 'unavailable');
   assert.equal((await checker.check()).latest.version, '0.5.0-beta.2');
-  assert.equal(attempts, 2);
+  assert.equal((await checker.check()).source, 'api.github.com');
 });

@@ -62,7 +62,7 @@ function integerIn(value, min, max, tab, label) {
 function validateExperimental(value) {
   const base = { canvasReadback: 'off', webglReadback: 'off' };
   if (value == null) return base;
-  const input = section(value, ['canvasReadback', 'webglReadback', 'hardwareIdentity', 'audioReadback', 'strict', 'seedEpoch'], 'fingerprint');
+  const input = section(value, ['canvasReadback', 'webglReadback', 'hardwareIdentity', 'audioReadback', 'strict', 'seedEpoch', 'memorySaver'], 'fingerprint');
   const canvasReadback = input.canvasReadback ?? base.canvasReadback;
   const webglReadback = input.webglReadback ?? base.webglReadback;
   if (canvasReadback !== 'off' && canvasReadback !== 'prototype') invalid('experimental.canvasReadback must be off or prototype', 'fingerprint');
@@ -78,7 +78,10 @@ function validateExperimental(value) {
   // Fingerprint generation: 0 (default) or a positive integer the user bumps to get a new, equally stable fingerprint.
   const seedEpoch = input.seedEpoch ?? 0;
   if (!Number.isInteger(seedEpoch) || seedEpoch < 0 || seedEpoch > 1_000_000) invalid('experimental.seedEpoch must be an integer from 0 to 1000000', 'fingerprint');
-  return { canvasReadback, webglReadback, ...(hardwareIdentity === 'prototype' && { hardwareIdentity }), ...(audioReadback === 'prototype' && { audioReadback }), ...(strict === 'on' && { strict }), ...(seedEpoch > 0 && { seedEpoch }) };
+  // Memory Saver is kept only when the profile chose it (on or off); a profile without it is never changed.
+  const memorySaver = input.memorySaver;
+  if (memorySaver !== undefined && memorySaver !== 'off' && memorySaver !== 'on') invalid('experimental.memorySaver must be off or on', 'fingerprint');
+  return { canvasReadback, webglReadback, ...(memorySaver && { memorySaver }), ...(hardwareIdentity === 'prototype' && { hardwareIdentity }), ...(audioReadback === 'prototype' && { audioReadback }), ...(strict === 'on' && { strict }), ...(seedEpoch > 0 && { seedEpoch }) };
 }
 function validateUserAgent(value) {
   const input = section(value, ['mode'], 'identity');

@@ -189,6 +189,8 @@ const SETTINGS_DEFAULTS = {
   maxConcurrentLaunches: 2,
   launchReservationSeconds: 120,
   automationDriversOptIn: false,
+  strictProxyExitPinning: false,
+  autoRestartOnCrash: false,
   proxyHealthIntervalMinutes: 0,
 };
 
@@ -217,7 +219,7 @@ const row2p = (r, batch) => {
   if (lib) {
     proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
       // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
-      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, testedAt: lib.last_tested_at ?? null } };
+      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, latencyMs: lib.last_test_latency_ms ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
   }
   delete r.proxy; // legacy inline column (cleared by migration v6)
@@ -1994,6 +1996,8 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
       setSetting('launchReservationSeconds', n);
     }
     if ('automationDriversOptIn' in b) setSetting('automationDriversOptIn', !!b.automationDriversOptIn);
+    if ('strictProxyExitPinning' in b) setSetting('strictProxyExitPinning', !!b.strictProxyExitPinning);
+    if ('autoRestartOnCrash' in b) setSetting('autoRestartOnCrash', !!b.autoRestartOnCrash);
     if ('proxyHealthIntervalMinutes' in b) {
       const n = Number(b.proxyHealthIntervalMinutes);
       if (!HEALTH_INTERVALS.includes(n)) throw err(400, `proxyHealthIntervalMinutes must be one of ${HEALTH_INTERVALS.join(', ')} (0 is off)`);

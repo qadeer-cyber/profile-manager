@@ -188,3 +188,16 @@ export async function resolveProxyLocationWithRetry(proxy, options = {}, { retry
     return resolveProxyLocation(proxy, options);
   }
 }
+
+// Whether the proxy's exit identity changed in a way that requires the running browser to relaunch.
+// The timezone and country are fixed into the browser at launch (timezone spoofing and locale). If either changes, the
+// browser is now inconsistent with the proxy and must relaunch. A plain IP change, or a small latitude/longitude/accuracy
+// drift within the same timezone and country, is normal for rotating/residential proxies and must NOT keep closing the
+// browser. Strict mode (opt-in) restores exact pinning of ip, timezone, latitude, longitude and accuracy.
+export function proxyExitRotated(observed, baseline, { strict = false } = {}) {
+  if (!observed || !baseline) return false;
+  if (strict) return ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(key => observed[key] !== baseline[key]);
+  if (observed.timezone !== baseline.timezone) return true;
+  if (observed.country && baseline.country && observed.country !== baseline.country) return true;
+  return false;
+}

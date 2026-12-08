@@ -2,16 +2,20 @@ import React, { useEffect, useState, useCallback, useRef, createContext, useCont
 import { api } from '../api.js';
 import { useToast } from '../components/Toasts.jsx';
 import { useTheme } from '../hooks/useTheme.js';
+import { etaText, mib, parseNotes, speedText } from '../lib/update-format.js';
 
 function UpdatesSettings({ request }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [installMsg, setInstallMsg] = useState('');
+  const [rollback, setRollback] = useState(null);
+  const [showFull, setShowFull] = useState(false);
   const panel = useRef(null);
   useEffect(() => { if (request) panel.current?.scrollIntoView({ block: 'start' }); }, [request]);
   useEffect(() => {
     const refresh = () => window.pm?.updateStatus?.().then(setState).catch(() => {});
     refresh();
+    window.pm?.rollbackInfo?.().then(setRollback).catch(() => {});
     const timer = setInterval(refresh, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -27,6 +31,7 @@ function UpdatesSettings({ request }) {
     finally { setBusy(false); }
   }
   const ready = transfer?.status === 'verified' && transfer.version === latest?.version;
+  const downloading = transfer?.status === 'downloading';
   async function install() {
     setInstallMsg('');
     try {
@@ -34,34 +39,81 @@ function UpdatesSettings({ request }) {
       if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.');
     } catch { setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.'); }
   }
+  async function goBack() {
+    setInstallMsg('');
+    try {
+      const r = await window.pm.rollbackUpdate();
+      if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('Going back is not possible right now.');
+    } catch { setInstallMsg('Going back is not possible right now.'); }
+  }
+  const notes = latest ? parseNotes(latest.notes) : null;
+  const percent = downloading && transfer.size ? Math.floor(transfer.received * 100 / transfer.size) : 0;
   return <section ref={panel} className="panel update-panel" id="updates">
     <h2>Updates</h2>
     <p>Version {state.version} · {state.channel === 'beta' ? 'Beta' : 'Stable'} channel · <span aria-live="polite">{status[state.status]}</span></p>
     {state.checkedAt && <p className="muted">Checked {new Date(state.checkedAt).toLocaleString()}</p>}
     {state.status === 'available' && <div>
-      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {(latest.size / 1048576).toFixed(1)} MiB</span></h3>
-      {latest.notes && <p className="update-notes">{latest.notes}</p>}
+      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {mib(latest.size)}</span></h3>
+      {notes.summary.length > 0 && <div className="update-whatsnew">
+        <h4>{notes.urdu ? 'Kya naya hai' : 'What’s new'}</h4>
+        <ul>{notes.summary.map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </div>}
+      {latest.notes && <button className="link-button" onClick={() => setShowFull(v => !v)}>{showFull ? 'Hide full notes' : 'Full release notes'}</button>}
+      {showFull && <p className="update-notes">{latest.notes}</p>}
       {ready
         ? <div className="row">
             <button className="primary" onClick={() => void install()}>Install and restart</button>
             <button onClick={() => void window.pm.revealUpdate().catch(() => {})}>Show installer</button>
           </div>
         : <div className="row">
-            <button className="primary" disabled={transfer?.status === 'downloading'} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>Download update</button>
+            <button className="primary" disabled={downloading} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>{transfer?.status === 'failed' || transfer?.status === 'cancelled' ? 'Resume download' : 'Download update'}</button>
             <button onClick={() => void window.pm.openUpdateRelease().catch(() => {})}>Release page</button>
           </div>}
     </div>}
-    {transfer?.status === 'downloading' && <div>
-      <label>Downloading <progress value={transfer.received} max={transfer.size} /></label>
-      <p className="muted">{(transfer.received / 1048576).toFixed(1)} of {(transfer.size / 1048576).toFixed(1)} MiB</p>
-      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Cancel</button>
+    {downloading && <div className="update-progress">
+      <label>Downloading {percent}% <progress value={transfer.received} max={transfer.size} /></label>
+      <p className="muted" aria-live="polite">
+        {mib(transfer.received)} of {mib(transfer.size)}
+        {transfer.speed ? ` · ${speedText(transfer.speed)}` : ''}
+        {transfer.etaSeconds ? ` · ${etaText(transfer.etaSeconds)}` : ''}
+        {transfer.retry ? ` · Connection dropped, retrying (attempt ${transfer.retry})…` : ''}
+      </p>
+      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Pause</button>
     </div>}
-    {transfer?.status === 'cancelled' && <p>Download cancelled.</p>}
-    {transfer?.status === 'failed' && <p>Download failed or did not match the release checksum. Try again.</p>}
-    {ready && <p className="muted update-checksum">Checksum verified · SHA-256 {transfer.sha256}</p>}
+    {transfer?.status === 'cancelled' && <p>Download paused. “Resume download” continues from {mib(transfer.received)}.</p>}
+    {transfer?.status === 'failed' && <p>Download stopped (no internet or checksum mismatch). “Resume download” continues where it stopped.</p>}
+    {ready && <p className="muted update-checksum">Ready to install · checksum verified · SHA-256 {transfer.sha256}</p>}
     {installMsg && <p role="alert">{installMsg}</p>}
-    <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+    <div className="row">
+      <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+      <label className="check"><input type="checkbox" checked={state.autoDownload !== false}
+        onChange={e => void window.pm.setAutoUpdate?.(e.target.checked).catch(() => {})} /> Download new versions automatically in the background</label>
+    </div>
+    {rollback?.version && <div className="update-rollback">
+      <h4>Previous version</h4>
+      {rollback.available
+        ? <><p className="muted">If something is wrong in this version, you can go back to {rollback.version}. Profiles and data are kept.</p>
+            <button onClick={() => void goBack()}>Go back to {rollback.version}</button></>
+        : <p className="muted">{rollback.reason === 'database-changed'
+            ? `Going back to ${rollback.version} is not possible: this version updated the database, and ${rollback.version} cannot read it.`
+            : `Going back to ${rollback.version} is not possible: its installer is no longer in the update cache.`}</p>}
+    </div>}
   </section>;
+}
+
+function ZoomSetting() {
+  const [zoom, setZoom] = useState(null);
+  useEffect(() => { window.pm?.getZoom?.().then(setZoom).catch(() => setZoom(1)); }, []);
+  if (zoom == null || !window.pm?.setZoom) return null;
+  const apply = async value => { const z = await window.pm.setZoom(value); setZoom(z); };
+  const pct = Math.round(zoom * 100);
+  return <div className="zoom-setting">
+    <label>Interface zoom</label>
+    <div className="seg" role="group" aria-label="Interface zoom">
+      {[80, 90, 100, 110, 125].map(p => <button key={p} type="button" className={pct === p ? 'sel' : ''} onClick={() => void apply(p / 100)}>{p}%</button>)}
+    </div>
+    <p className="muted">Makes the whole AZWAH window smaller or larger, like zoom in a browser tab. Shortcuts: Ctrl + minus, Ctrl + plus, Ctrl + 0 to reset. This does not change the browser profiles.</p>
+  </div>;
 }
 
 function GeoIpSettings() {
@@ -119,6 +171,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <section className="panel" id="appearance"><h2>Appearance</h2>
       <div className="seg" role="radiogroup" aria-label="Interface theme">{[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={theme === value} className={theme === value ? 'sel' : ''} onClick={() => setTheme(value)}>{label}</button>)}</div>
       <p className="muted">The choice is saved in this browser profile as light, dark, or match the system. Interface language is English only; no other localization pack is shipped. There is no saved default workspace — each profile chooses one in the editor.</p>
+      <ZoomSetting />
     </section>
     <section className="panel" id="launch"><h2>Browser</h2>
       <label className="check"><input type="checkbox" checked={s.defaultHeadless} onChange={e => setS({ ...s, defaultHeadless: e.target.checked })} /> Launch profiles without a visible window (headless)</label>
@@ -134,6 +187,10 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
           <option value={0}>Never (test by hand)</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option>
         </select></label>
       <p className="muted">Each test is a small request through the proxy, so it uses a little of a metered plan. A proxy that fails is marked in the profile table and Strict profiles will not launch on it.</p>
+      <label className="check"><input type="checkbox" checked={!!s.strictProxyExitPinning} onChange={e => setS({ ...s, strictProxyExitPinning: e.target.checked })} /> Strict proxy exit: close the browser whenever the proxy exit IP or coordinates change</label>
+      <p className="muted">Off (recommended): the browser stays open while a rotating proxy changes its IP, and only closes if the timezone or country changes. Turn on only if each profile must stay on one fixed exit IP; with a rotating proxy the browser will keep closing.</p>
+      <label className="check"><input type="checkbox" checked={!!s.autoRestartOnCrash} onChange={e => setS({ ...s, autoRestartOnCrash: e.target.checked })} /> Auto-restart a profile if its browser crashes</label>
+      <p className="muted">Off by default. On: if a browser closes unexpectedly (a crash, not you closing it and not a Stop), the profile is relaunched automatically. If it keeps crashing (3 times within 5 minutes) the automatic restart stops and you are told, so it never loops forever.</p>
       <p className="muted">Latitude 5480 / 8 GiB defaults: 4 running profiles, 1 GiB free-memory guard, 2 parallel launches.</p>
     </section>
     <AutomationDriversPanel toast={toast} settings={s} onSettingsChange={setS} />

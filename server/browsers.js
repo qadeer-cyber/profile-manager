@@ -14,8 +14,9 @@ import { beginLaunchMetrics, finalizeLaunchMetrics, getLaunchMetrics, markBrowse
 import { runWithLaunchQueue, launchQueueState, pendingLaunchCount } from './launch-queue.js';
 export { pendingLaunchCount };
 import { hostResourceSample, profileResourceRows } from './resource-monitor.js';
-import { nativeCrashLines } from './browser-runtime/native-crash-log.js';
+import { nativeCrashLines, crashLogFollower } from './browser-runtime/native-crash-log.js';
 import { recoverySnapshot, sweepAbandonedLocks } from './crash-recovery.js';
+import { recordCrashAndPlan, clearCrashHistory, eligibleForAutoRestart } from './crash-restart.js';
 import { chromiumIdentity } from './chromium-identity.js';
 import { extensionLaunchPlan } from './extensions.js';
 import { installRegionalLocale } from './regional-locale.js';
@@ -34,7 +35,7 @@ import { EventEmitter } from 'events';
 import { chromium } from 'playwright';
 import { anonymizeProxy, closeAnonymizedProxy } from 'proxy-chain';
 import { geoIpCredentials } from './geoip-settings.js';
-import { isTransientProxyProbeError, resolveProxyLocation } from './proxy-location.js';
+import { isTransientProxyProbeError, proxyExitRotated, resolveProxyLocation } from './proxy-location.js';
 import { db, userDataDir, getSetting, setSetting } from './db.js';
 import { acquireLock, releaseLock, updateLock, readLock, recoverLock, LOCK_NAME } from './lock.js';
 import { isAlive, killTree, pidMatches, processParents } from './proc.js';
@@ -44,7 +45,7 @@ import { chooseLaunchUrls, readSavedTabs, snapshotTabUrls, writeSavedTabs } from
 import { buildProfileLaunchPlan } from './browser-runtime/launch-plan.js';
 import { launchNativeChromium } from './browser-runtime/native-chromium.js';
 import { verifyStableBrowserLocation } from './browser-runtime/chrome-stable.js';
-import { launchAzwahNative } from './browser-runtime/azwah-native.js';
+import { launchAzwahNative, nativeDirFor } from './browser-runtime/azwah-native.js';
 import { launchPrivacyEngine, PROXY_IDENTITY_EXIT, PROXY_IDENTITY_ERROR } from './browser-runtime/privacy-engine.js';
 import { buildFirefoxLaunchPlan, launchFirefoxNative, geckoUserDataDir } from './browser-runtime/firefox-launch.js';
 import { firefoxSessionStatus, borrowFirefoxSession, releaseFirefoxSession } from './firefox-session-manager.js';
@@ -98,6 +99,7 @@ export function automationLaunch(id) {
   return { id: entry.launchId, endpoint: `http://127.0.0.1:${port}` };
 }
 const httpErr = (status, msg, code) => Object.assign(new Error(msg), { status, code });
+const PAGE_CRASH_POLL_MS = 15_000;
 const emit = (type, id, extra = {}) => events.emit('event', { type, id, at: new Date().toISOString(), ...extra });
 const setStatus = (id, fields) => {
   const sets = Object.keys(fields).map(k => `${k}=@${k}`).join(',');
@@ -190,6 +192,8 @@ export function recoveryStatus() {
 
 export function launch(p, opts = {}) {
   assertProfileOperationAvailable(p.id);
+  // A manual (user) launch is a fresh intent: reset the crash-loop budget. Auto-restarts keep it so a loop is caught.
+  if (!opts.autoRestart) clearCrashHistory(p.id);
   if (live.has(p.id)) return Promise.resolve(runInfo(p.id));
   const closing = settling.get(p.id);
   if (closing?.done) return closing.done.then(() => launch(p, opts));
@@ -326,16 +330,17 @@ function monitorStableProxy(p, opts, entry, location) {
         message = 'The assigned proxy changed. Relaunch to apply the new proxy.';
         throw new Error(message);
       }
-      rotation = ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(field => observed[field] !== location[field]);
+      // Only a changed timezone/country (fixed into the browser at launch) relaunches Chrome. A plain IP rotation or a
+      // small coordinate drift within the same timezone/country is normal for rotating proxies and keeps Chrome running.
+      rotation = proxyExitRotated(observed, location, { strict: getSetting('strictProxyExitPinning', false) });
       if (rotation) {
         code = 'PROXY_EXIT_ROTATED';
         message = 'The proxy exit identity changed. Relaunch to verify the new identity.';
         throw new Error(message);
       }
-      if (observed.expiresAt !== location.expiresAt) {
-        location = { ...location, expiresAt: observed.expiresAt };
-        setSetting(key, location);
-      }
+      // Not a real identity change: keep the stored exit (IP/coordinates) current for the badge and the next check.
+      location = observed;
+      setSetting(key, location);
       entry.lastProxyHealthyAt = Date.now();
       schedule();
     } catch (error) {
@@ -392,7 +397,7 @@ async function doLaunch(p, opts = {}) {
       const native = await launchFirefoxNative(fxPlan);
       markContextReady(metricsHandle);
       entry = {
-        ctx: null, runtime: 'native', engine: 'firefox', relayUrl: fxPlan.relayUrl, launchId: randomUUID(), browserPid: native.browserPid,
+        ctx: null, runtime: 'native', engine: 'firefox', relayUrl: fxPlan.relayUrl, launchId: randomUUID(), browserPid: native.browserPid, profile: p,
         stopping: false, closed: false, proc: native.proc, exitCode: null, exitSignal: null,
         exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline: readPreferences(dir), closeReason: null,
         launchSnapshot: proxyLaunchSnapshot(p.proxy), diagnosticHeadless: fxPlan.headless, diagnosticStart: null,
@@ -447,7 +452,7 @@ async function doLaunch(p, opts = {}) {
       relayUrl = native.relayUrl || relayUrl;
       markContextReady(metricsHandle);
       entry = {
-        ctx: null, runtime: 'native', engine: 'chromium', relayUrl, launchId: randomUUID(), browserPid: native.browserPid,
+        ctx: null, runtime: 'native', engine: 'chromium', relayUrl, launchId: randomUUID(), browserPid: native.browserPid, profile: p,
         stopping: false, closed: false, proc: native.proc, exitCode: null, exitSignal: null,
         exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline, closeReason: null,
         launchSnapshot: proxyLaunchSnapshot(p.proxy), diagnosticHeadless: false, diagnosticStart: null,
@@ -458,6 +463,23 @@ async function doLaunch(p, opts = {}) {
         proxyPreflight: launchPlan?.proxyPreflight || null,
       };
       captureTermination(entry, native.proc);
+      // An "Aw, Snap!" page crash leaves the browser running, so it is not a profile crash; AZWAH Chromium logs it as a
+      // FATAL/CHECK line. Those lines (scrubbed) are announced while the profile runs, so the owner sees it in the app.
+      if (azwahLaunch) {
+        try {
+          const follower = crashLogFollower(nativeDirFor(dir, p.id));
+          const watched = entry;
+          const timer = setInterval(() => {
+            if (live.get(p.id) !== watched) return clearInterval(timer);
+            const lines = follower.poll();
+            if (!lines.length) return;
+            watched.rendererCrashes = (watched.rendererCrashes || 0) + 1;
+            recordLifecycle({ kind: 'renderer-crash', id: p.id, lines });
+            emit('profile:page-crashed', p.id, { lines });
+          }, PAGE_CRASH_POLL_MS);
+          timer.unref?.();
+        } catch {}
+      }
       const owned = await browserOwnedByProfile(native.browserPid, dir);
       entry.processCorrelation = processCorrelation(native.spawnPid, native.browserPid, owned, []);
       readExit(entry);
@@ -523,7 +545,7 @@ async function doLaunch(p, opts = {}) {
     });
     for (const page of ctx.pages()) watchPermissions(page);
     ctx.on('page', watchPermissions);
-    entry = { ctx, runtime: 'playwright', relayUrl, launchId: randomUUID(), browserPid: null,
+    entry = { ctx, runtime: 'playwright', relayUrl, launchId: randomUUID(), browserPid: null, profile: p,
       stopping: false, closed: false, proc: null, exitCode: null, exitSignal: null,
       exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline, closeReason: null,
       // Sanitized launch-time proxy only. The classifier never reads this field.
@@ -802,7 +824,9 @@ export function lifecycleReport() {
   try {
     for (const { id } of db.prepare('SELECT id FROM profiles').all()) {
       let dir; try { dir = userDataDir(id); } catch { continue; }
-      const lines = nativeCrashLines(path.join(dir, 'azwah-native'));
+      let nativeDir = null;
+      try { nativeDir = fs.readdirSync(dir).find(n => /^azwah-native(-[0-9a-f]{8})?$/.test(n)); } catch {}
+      const lines = nativeDir ? nativeCrashLines(path.join(dir, nativeDir)) : [];
       if (lines.length) browserCrashes.push({ profileId: id, lines });
     }
   } catch {}
@@ -935,7 +959,9 @@ async function finishClose(id, e) {
       try { setStatus(id, { last_error: message }); } catch {}
       emit('profile:crashed', id, { error: message });
       emit('profile:stopped', id, { error: message });
+      maybeAutoRestart(id, e);
     } else if (outcome === 'stopped') {
+      clearCrashHistory(id);
       try { setStatus(id, { last_error: null }); } catch {}
       if (e.restoreTabs && dir) {
         try {
@@ -963,6 +989,35 @@ async function finishClose(id, e) {
   if (e.relayUrl) await closeAnonymizedProxy(e.relayUrl, true).catch(() => {});
   e.detachTermination?.();
   e.closed = true;
+}
+
+// Opt-in: a profile whose browser crashed (not a user Stop, not a proxy-identity relaunch) is re-launched
+// automatically, with a crash-loop guard (server/crash-restart.js). Off unless autoRestartOnCrash is set.
+function maybeAutoRestart(id, e) {
+  // A proxy exit identity change closes the browser deliberately; the rotation path relaunches it, not this.
+  if (e.requestStop && e.exitCode === PROXY_IDENTITY_EXIT) return;
+  const enabled = !!getSetting('autoRestartOnCrash', false);
+  const superseded = live.has(id) || launching.has(id);
+  if (!eligibleForAutoRestart({ enabled, stopping: e.stopping, superseded, outcome: 'error' })) return;
+  const p = e.profile;
+  if (!p) return;
+  const plan = recordCrashAndPlan(id);
+  if (!plan.restart) {
+    const minutes = Math.round(plan.windowMs / 60000);
+    const message = `Browser crashed ${plan.attempt} times within ${minutes} min; automatic restart stopped. Start the profile again when ready.`;
+    try { setStatus(id, { last_error: message }); } catch {}
+    emit('profile:crash-restart-stopped', id, { attempts: plan.attempt, windowMs: plan.windowMs });
+    return;
+  }
+  emit('profile:crash-restart', id, { attempt: plan.attempt, maxAttempts: plan.maxAttempts });
+  const delay = Math.min(1500 * plan.attempt, 6000);
+  const timer = setTimeout(() => {
+    if (live.has(id) || launching.has(id)) return; // user (or anything) started it first
+    launch(p, { autoRestart: true }).catch(err => {
+      try { setStatus(id, { last_error: `Automatic restart failed: ${err?.message || err}` }); } catch {}
+    });
+  }, delay);
+  timer.unref?.();
 }
 
 // Health monitor: detects browsers that died without Playwright noticing (e.g. killed externally).
