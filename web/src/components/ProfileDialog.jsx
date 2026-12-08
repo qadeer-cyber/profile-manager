@@ -272,7 +272,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
           {lib.loading && <p className="muted" aria-busy="true">Loading proxy library…</p>}
           {lib.error && <p className="err-text">{lib.error}</p>}
           {f.proxyMode === 'template' && <div className="form">
-            <p className="muted">A template is not assigned directly. Creating a live proxy copies it, then this profile uses that saved proxy.</p>
             <label>Saved template<select aria-label="Saved template" value={templateId} onChange={e => setTemplateId(e.target.value)}>
               <option value="">Select a template…</option>{templates.map(p => <option key={p.id} value={p.id}>{p.name} ({p.type}://{p.host}:{p.port})</option>)}
             </select></label>
@@ -321,7 +320,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
           <h3 className="h3">Port scan protection</h3>
           <FixedCategory category="portScan" note="Browser private-network security checks remain enabled. Per-profile port scan masking is unavailable." />
           <h3 className="h3">Fingerprint verification</h3>
-          <p className="muted">Verification reads the saved configuration and available live browser observations. Save changes and relaunch to verify settings that apply at startup.</p>
           <button type="button" disabled={!initial.id || dirty} onClick={() => setVerification(value => value + 1)}>Verify Profile Settings</button>
           {verification > 0 && initial.id && !dirty && <HardwarePanel key={verification} profileId={initial.id} allowExport />}
         </div>}

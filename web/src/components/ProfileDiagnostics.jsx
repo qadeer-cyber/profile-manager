@@ -162,7 +162,6 @@ function ConsistencyCard({ profileId }) {
   const d = state.data;
   const issues = d ? d.findings.filter(f => f.severity !== 'ok') : [];
   return <Card title="Consistency check" id="pd-consistency">
-    <p className="muted small">Checked before launch: does this profile's identity agree with its proxy and with itself? No browser is opened.</p>
     {state.status === 'loading' && <p className="muted">Checking…</p>}
     {state.status === 'error' && <p className="err-text small" role="alert">Couldn’t check consistency.</p>}
     {state.status === 'ok' && d && <>
@@ -272,19 +271,17 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
             {st === 'error' && <div className="pd-fact"><dt>Last error</dt><dd className="err-text" title={profile.last_error}>{crashSummary(profile.last_error)}</dd></div>}
           </dl>
           <div className="pd-actions">
-            <button className="primary" onClick={() => D.refresh()} disabled={!D.available || D.loading || D.envLoading} aria-describedby="pd-refresh-hint">{D.loading ? 'Observing…' : 'Refresh observation'}</button>
-            <button ref={observeBtn} onClick={() => { if (!D.envLoading) setAsking(true); }} disabled={!D.canObserveEnvironment && !D.envLoading} aria-disabled={D.envLoading || undefined} aria-describedby="pd-env-hint">{D.envLoading ? 'Observing…' : 'Observe timezone and language'}</button>
+            <button className="primary" onClick={() => D.refresh()} disabled={!D.available || D.loading || D.envLoading}>{D.loading ? 'Observing…' : 'Refresh observation'}</button>
+            <button ref={observeBtn} onClick={() => { if (!D.envLoading) setAsking(true); }} disabled={!D.canObserveEnvironment && !D.envLoading} aria-disabled={D.envLoading || undefined}>{D.envLoading ? 'Observing…' : 'Observe timezone and language'}</button>
           </div>
-          <p id="pd-refresh-hint" className="muted small">Refresh observation reads browser-level information only. It never opens or inspects a tab.</p>
-          <p id="pd-env-hint" className="muted small">{why || 'Opens a visible diagnostic tab after you confirm.'}</p>
-        </> : <p className="muted">Choose a profile to see its diagnostics. Selecting a profile doesn’t inspect it.</p>}
+          {why && <p className="muted small">{why}</p>}
+        </> : <p className="muted">Choose a profile to see its diagnostics.</p>}
       </div>
     </div>
 
     {profile && <ConsistencyCard key={selected} profileId={selected} />}
 
     {evidence && <Card title="Privacy evidence" id="pd-privacy-evidence">
-      <p className="muted small">Results describe this profile. Controlled CI tests do not verify your current network.</p>
       <dl className="pd-facts">
         <div className="pd-fact"><dt>Engine and version</dt><dd>{[evidence.browser.engine, evidence.browser.runtime, evidence.browser.version].filter(Boolean).join(' · ') || 'UNVERIFIED'}</dd></div>
         <div className="pd-fact"><dt>Proxy exit at launch</dt><dd>{[evidence.proxy.exit.status, evidence.proxy.type, evidence.proxy.exit.ip, evidence.proxy.approximateCountry].filter(Boolean).join(' · ')}</dd></div>
@@ -299,7 +296,7 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
       <ErrorNote err={rt.status === 'error' ? rt.error : null} label="Observation" />
       <ErrorNote err={env.status === 'error' ? env.error : null} label="Timezone and language" />
       {rt.status === 'loading' && !data && <div className="pd-loading" data-loading>Requesting observation…</div>}
-      {rt.status === 'idle' && D.available && <p className="muted pd-empty" data-empty>No observation yet. Use <strong>Refresh observation</strong> to read this profile’s browser-level information.</p>}
+      {rt.status === 'idle' && D.available && <p className="muted pd-empty" data-empty>No observation yet.</p>}
       {data && <>
         <Observation obs={obs} fresh={fresh} superseded={rt.superseded} freshUntil={freshUntil} />
         <div className="pd-grid">
@@ -308,8 +305,7 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
               <Fact id="runtime.chromiumVersion" label="Chromium version (running)" fact={data.runtime.chromiumVersion} mono />
               <Fact id="expected.chromiumVersion" label="Chromium version (expected)" fact={data.expected.chromiumVersion} mono />
               <div className="pd-fact" data-fact="consistency.chromiumVersion"><dt>Version check</dt><dd><Consistency v={data.consistency.chromiumVersion} long /></dd></div>
-              <Fact id="runtime.userAgent" label="Browser-level user agent" fact={data.runtime.userAgent} mono
-                hint="Reported by the browser itself. Individual pages can override their user agent, so this isn’t proof of what every page sees." />
+              <Fact id="runtime.userAgent" label="Browser-level user agent" fact={data.runtime.userAgent} mono />
             </dl>
           </Card>
           <Card title="Environment" id="pd-environment">
@@ -320,7 +316,7 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
               <Fact id="environment.locale" label="Locale" fact={envSrc.environment.locale} mono />
               <Fact id="environment.languages" label="Navigator languages" fact={envSrc.environment.languages} mono render={v => v.length ? v.join(', ') : '(none reported)'} />
             </dl>
-            {envFromProbe && <p className="muted small" data-env-observed>Read from the visible diagnostic tab at <Time iso={envSrc.observation.completedAt} />. That tab stays open until you close it.</p>}
+            {envFromProbe && <p className="muted small" data-env-observed>Read at <Time iso={envSrc.observation.completedAt} />.</p>}
           </Card>
           <Card title="Proxy" id="pd-proxy">
             <dl className="pd-facts">
@@ -328,7 +324,6 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
                 ? <span className="pd-proxy"><span>{PROXY_TYPE[v.type]}</span> <span className="pd-mono">{v.host}:{String(v.port)}</span></span>
                 : 'Not configured'} />
             </dl>
-            <p className="muted small">Shows the configuration this launch started with. Edits made after launch aren’t reflected.</p>
           </Card>
           <Card title="WebRTC" id="pd-webrtc">
             <dl className="pd-facts">
@@ -339,7 +334,6 @@ export const ProfileDiagnostics = React.memo(function ProfileDiagnostics() {
               <Fact id="webrtc.effectivePolicy" label="Effective policy" fact={data.webrtc.effectivePolicy} mono />
               <div className="pd-fact" data-fact="webrtc.iceCollection"><dt>ICE candidates</dt><dd>ICE candidates not collected in M2</dd></div>
             </dl>
-            <p className="muted small">An absent flag doesn’t prove that no other WebRTC policy applies. These values don’t show whether your IP address is protected.</p>
           </Card>
         </div>
       </>}
@@ -368,6 +362,5 @@ function Observation({ obs, fresh, superseded, freshUntil }) {
       <div><dt>Duration</dt><dd>{`${Math.round(obs.durationMs)} ms`}</dd></div>
       <div><dt>Launch</dt><dd>{obs.launchId ? <span className="pd-mono pd-trunc" title={obs.launchId}>{obs.launchId}</span> : <span className="muted">No running launch</span>}</dd></div>
     </dl>
-    <p className="muted small">A one-time snapshot taken when you asked, not live monitoring.</p>
   </div>;
 }

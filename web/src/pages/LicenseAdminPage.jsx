@@ -79,7 +79,6 @@ export function LicenseAdminPage() {
           {token && <label>License token<textarea readOnly value={token} rows="4" spellCheck="false" /></label>}
         </section>
         <section className="panel la-card"><h2><span className="la-step">3</span>Office installer</h2>
-          <p className="muted">Builds the installer that carries this organization’s public key.</p>
           <label>Installer version<input value={form.version} onChange={set('version')} /></label>
           <div className="row"><button onClick={() => run('/api/admin/office-installer', {version: form.version}, 'Office installer created')}>Generate Office installer</button></div>
         </section>

@@ -99,7 +99,6 @@ export function CookieManager({ profileId, browserEngine = 'chromium' }) {
       <label className="check"><input type="checkbox" checked={crossProfile} onChange={e=>setCrossProfile(e.target.checked)} />I explicitly authorize importing from another isolated profile.</label>
       <button disabled={!transferConfirmed||transferPassphrase.length<8} onClick={exportEncrypted}>Export encrypted cookies</button>
       {!readOnly&&<label>Import encrypted cookies<input type="file" accept=".azwc" disabled={!transferConfirmed||transferPassphrase.length<8} onChange={importEncrypted} /></label>}
-      <p className="muted">Firefox cookie-only import remains unavailable. OS-bound cookie values require supported browser access. Full encrypted profile backups preserve more browser state.</p>
     </section>
     <div className="notice warn">Cookie values are shown only in this list and in an exported file. They are not written to the application log. Stop the profile before importing or clearing; a live browser keeps its own copy of the cookie database.{readOnly && ' Firefox gecko cookies are read-only here (export supported; import/clear are not implemented).'}</div>
     {error && <p className="err-text">{error}</p>}

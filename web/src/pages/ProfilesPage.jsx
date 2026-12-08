@@ -389,7 +389,7 @@ function SyncDialog({ profiles, onClose, onStarted }) {
     setBusy(false);
   };
   return <Dialog title="Synchronize profiles" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={!confirmed || busy || !followers.length} onClick={start}>{busy ? 'Starting…' : 'Start'}</button></>}>
-    <p className="muted">Clicks, scrolling, key presses and navigation in the leader are repeated in the followers. Typing into password fields is never repeated. Only the default Chromium and Chrome Stable runtimes are supported.</p>
+    <p className="muted">Typing into password fields is never repeated.</p>
     <label>Leader<select value={leaderId} onChange={e => setLeaderId(e.target.value)}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <p className="muted">Followers: {followers.map(p => p.name).join(', ') || 'none'}</p>
     <label className="check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I want my actions in the leader repeated in {followers.length} profile{followers.length === 1 ? '' : 's'}.</label>
@@ -408,7 +408,6 @@ function SaveTemplateDialog({ profile, onClose, toast }) {
     } catch (e) { toast(e.message, 'error'); }
     setBusy(false);
   }}>Save</button></>}>
-    <p className="muted">Copies engine, proxy, folder, tags (except quick), and browser settings. Does not copy cookies or extensions.</p>
     <label>Template name<input autoFocus value={name} onChange={e => setName(e.target.value)} /></label>
   </Dialog>;
 }
@@ -432,8 +431,7 @@ function BulkProxy({ count, onApply, onClose }) {
       <option value="">Direct connection</option>
       {options.map(px => <option key={px.id} value={px.id}>{px.name} ({px.type}://{px.host}:{px.port}){px.lastTest?.status === 'failed' ? ' · failing' : ''}</option>)}
     </select></label>
-    {!options.length && lib.available && !lib.loading && <p className="muted">No assignable proxies in the library. Add a live proxy on the Proxies page (templates cannot be assigned).</p>}
-    <p className="muted">Uses the safe switch API. Running profiles keep the current proxy until the next launch.</p>
+    {!options.length && lib.available && !lib.loading && <p className="muted">No assignable proxies in the library. Add a live proxy on the Proxies page.</p>}
   </Dialog>;
 }
 

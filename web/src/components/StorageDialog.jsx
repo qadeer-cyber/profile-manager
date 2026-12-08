@@ -96,7 +96,6 @@ export function StorageDialog({ profile, onClose }) {
           }}>Export history</button>
       </div>
       {notice && <p className={notice.ok ? 'muted' : 'err-text'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}
-      <p className="muted">Import adds to the existing bookmarks: folders with the same name are merged, a link already in the same folder is skipped, and only http and https links are imported. If the import fails, the profile’s bookmarks are left unchanged.</p>
       {profile.running && <p className="muted">Stop this profile to import or export on-disk bookmarks or history.</p>}
     </div>}
   </Dialog>;

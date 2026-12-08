@@ -99,6 +99,5 @@ function BulkFromTemplateDialog({ template, onClose, onDone, toast }) {
     <label>Number of profiles<input type="number" min={1} max={50} value={count} onChange={e => setCount(e.target.value)} /></label>
     <label>Name prefix<input value={prefix} onChange={e => setPrefix(e.target.value)} /></label>
     <label>Folder (optional)<input value={folder} onChange={e => setFolder(e.target.value)} placeholder="Leave empty to use template folder" /></label>
-    <p className="muted">Profiles are named “{prefix || template.name} 1”, “{prefix || template.name} 2”, … up to 50.</p>
   </Dialog>;
 }

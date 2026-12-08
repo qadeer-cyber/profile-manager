@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PROXY_LINE_RULES, formatProxyLine, parseProxyLine } from '../../../server/proxy-line.js';
+import { formatProxyLine, parseProxyLine } from '../../../server/proxy-line.js';
 
 export function ProxyLineField({ proxy, onChange, onValidity }) {
   const [line, setLine] = useState(() => formatProxyLine(proxy));
@@ -42,8 +42,7 @@ export function ProxyLineField({ proxy, onChange, onValidity }) {
       <input className="mono-input" type={reveal ? 'text' : 'password'} autoComplete="off" spellCheck="false" value={line} placeholder="host:port:username:password" onChange={e => commit(e.target.value)} />
     </label>
     <button type="button" className="ghost" onClick={() => setReveal(v => !v)}>{reveal ? 'Hide credentials' : 'Show credentials'}</button>
-    {savedSecret && <p className="muted hint">A password is already stored encrypted. It is not loaded into this field. Leave the bullets in place to keep it, or replace the whole line to set a new password.</p>}
+    {savedSecret && <p className="muted hint">A password is already stored encrypted.</p>}
     {error && <p className="err-text" role="alert">{error}</p>}
-    <details className="proxy-rules"><summary>Delimiter rules</summary><ul className="muted small">{PROXY_LINE_RULES.map(rule => <li key={rule}>{rule}</li>)}</ul></details>
   </div>;
 }

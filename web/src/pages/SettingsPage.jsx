@@ -20,7 +20,7 @@ function UpdatesSettings({ request }) {
     return () => clearInterval(timer);
   }, []);
   if (!state) return <section ref={panel} className="panel" id="updates">
-    <h2>Updates</h2><p className="muted">Release checks are available in the installed AZWAH Windows application.</p>
+    <h2>Updates</h2>
   </section>;
   const latest = state.latest;
   const transfer = state.transfer;
@@ -112,7 +112,6 @@ function ZoomSetting() {
     <div className="seg" role="group" aria-label="Interface zoom">
       {[80, 90, 100, 110, 125].map(p => <button key={p} type="button" className={pct === p ? 'sel' : ''} onClick={() => void apply(p / 100)}>{p}%</button>)}
     </div>
-    <p className="muted">Makes the whole AZWAH window smaller or larger, like zoom in a browser tab. Shortcuts: Ctrl + minus, Ctrl + plus, Ctrl + 0 to reset. This does not change the browser profiles.</p>
   </div>;
 }
 
@@ -166,18 +165,16 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <header className="page-head"><h1>Settings</h1><button className="primary" onClick={save}>Save changes</button></header>
     <section className="panel" id="edition"><h2>Edition</h2>
       <p>{edition?.edition === 'owner-personal' ? 'Owner / Personal. Implemented local features are enabled. Employee activation is not used.' : edition?.active ? `Office is activated${edition.label ? ' — ' + edition.label : ''}.` : edition?.enforced ? 'Office requires a device-bound license from your administrator. Open Edition in the sidebar to enter it.' : edition ? 'This process is not packaged as Owner and Office activation is not enforced.' : 'Edition status is unavailable.'}</p>
-      <p className="muted">There is no subscription, payment, or profile limit in this build. {edition?.deviceCode ? <>Device code is on the Edition page and is not repeated here.</> : null}</p>
     </section>
     <section className="panel" id="appearance"><h2>Appearance</h2>
       <div className="seg" role="radiogroup" aria-label="Interface theme">{[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={theme === value} className={theme === value ? 'sel' : ''} onClick={() => setTheme(value)}>{label}</button>)}</div>
-      <p className="muted">The choice is saved in this browser profile as light, dark, or match the system. Interface language is English only; no other localization pack is shipped. There is no saved default workspace — each profile chooses one in the editor.</p>
       <ZoomSetting />
     </section>
     <section className="panel" id="launch"><h2>Browser</h2>
       <label className="check"><input type="checkbox" checked={s.defaultHeadless} onChange={e => setS({ ...s, defaultHeadless: e.target.checked })} /> Launch profiles without a visible window (headless)</label>
       <label>Custom Chromium executable (leave empty to use the bundled/downloaded Chromium)<input value={s.executablePath} onChange={e => setS({ ...s, executablePath: e.target.value })} placeholder="C:\\Path\\to\\chrome.exe" /></label>
       <label>Custom Firefox executable (stock Mozilla Firefox — separate gecko profile tree)<input value={s.firefoxExecutablePath || ''} onChange={e => setS({ ...s, firefoxExecutablePath: e.target.value })} placeholder="Leave empty to use the bundled runtime" /></label>
-      <p className="muted">Packaged builds launch the unmodified Mozilla Firefox ESR copied into resources/firefox. They do not search Program Files. A path entered here replaces that copy. Firefox is MPL 2.0; see FIREFOX-REDISTRIBUTION.txt beside the runtime. {runtime?.path ? <>Resolved executable: <code>{runtime.path}</code>.</> : 'No Firefox executable is resolved.'}</p>
+      <p className="muted">Firefox is MPL 2.0; see FIREFOX-REDISTRIBUTION.txt beside the runtime. {runtime?.path ? <>Resolved executable: <code>{runtime.path}</code>.</> : 'No Firefox executable is resolved.'}</p>
       <label>Start page when a profile launches<input value={s.startUrl} onChange={e => setS({ ...s, startUrl: e.target.value })} placeholder="https://…" /></label>
       <label>Max running profiles at once (1–8)<input type="number" min={1} max={8} value={s.maxRunningProfiles ?? 4} onChange={e => setS({ ...s, maxRunningProfiles: Number(e.target.value) })} /></label>
       <label>Minimum free host memory guard (GiB, 0–4)<input type="number" min={0} max={4} value={s.minFreeMemoryGiB ?? 1} onChange={e => setS({ ...s, minFreeMemoryGiB: Number(e.target.value) })} /></label>
@@ -186,12 +183,8 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
         <select value={s.proxyHealthIntervalMinutes ?? 0} onChange={e => setS({ ...s, proxyHealthIntervalMinutes: Number(e.target.value) })}>
           <option value={0}>Never (test by hand)</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option>
         </select></label>
-      <p className="muted">Each test is a small request through the proxy, so it uses a little of a metered plan. A proxy that fails is marked in the profile table and Strict profiles will not launch on it.</p>
       <label className="check"><input type="checkbox" checked={!!s.strictProxyExitPinning} onChange={e => setS({ ...s, strictProxyExitPinning: e.target.checked })} /> Strict proxy exit: close the browser whenever the proxy exit IP or coordinates change</label>
-      <p className="muted">Off (recommended): the browser stays open while a rotating proxy changes its IP, and only closes if the timezone or country changes. Turn on only if each profile must stay on one fixed exit IP; with a rotating proxy the browser will keep closing.</p>
       <label className="check"><input type="checkbox" checked={!!s.autoRestartOnCrash} onChange={e => setS({ ...s, autoRestartOnCrash: e.target.checked })} /> Auto-restart a profile if its browser crashes</label>
-      <p className="muted">Off by default. On: if a browser closes unexpectedly (a crash, not you closing it and not a Stop), the profile is relaunched automatically. If it keeps crashing (3 times within 5 minutes) the automatic restart stops and you are told, so it never loops forever.</p>
-      <p className="muted">Latitude 5480 / 8 GiB defaults: 4 running profiles, 1 GiB free-memory guard, 2 parallel launches.</p>
     </section>
     <AutomationDriversPanel toast={toast} settings={s} onSettingsChange={setS} />
     <AutomationCliPanel />
@@ -209,7 +202,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
       <p className="muted">Proxy passwords: {diag?.encryption?.backend || 'checking'}{diag?.encryption?.warning && <span className="err-text"> — {diag.encryption.warning}</span>}. Passwords are not shown in the profile overview, import lines, or this page.</p>
     </section>
     <section className="panel" id="diagnostics"><h2>Diagnostics and updates</h2>
-      <p className="muted">Version {diag?.version || 'see Diagnostics'}. Chromium follows the pinned manifest. There is no separate automatic application updater. Open Help and diagnostics to install or roll back the browser payload.</p>
+      <p className="muted">Version {diag?.version || 'see Diagnostics'}.</p>
     </section>
     <div id="backup"><BackupPanel toast={toast} /></div>
     </div></div>;
@@ -224,15 +217,12 @@ function AutomationCliPanel() {
     api('/api/webdriver').then(setWd).catch(e => setWdError(e.message));
   }, []);
   return <section className="panel"><h2>CLI &amp; automation</h2>
-    <p className="muted">Local-only automation via <code>npm run pm-cli -- help</code> and bearer-token <code>/api/v1</code>. Enable automation on a profile, launch it, then attach Playwright/Puppeteer to the CDP HTTP/WebSocket endpoints (Profiles → automation icon, or the profile row when running). Manual native launches without automation do not expose CDP.</p>
     {caps && <ul className="muted small">
       <li>Human input: Chromium CDP + Firefox geckodriver ({caps.specialKeySyntax})</li>
       <li>Cancel: <code>POST /api/profiles/:id/human-input/cancel</code></li>
       <li>Engines: {(caps.supportedEngines || []).join(', ')}</li>
     </ul>}
     {!caps && !wdError && <p className="muted" aria-busy="true">Loading capability report…</p>}
-    <h3 className="h3">Playwright / Puppeteer (CDP)</h3>
-    <p className="muted small">Connect to <code>wsEndpoint</code> from a running profile with automation enabled. Manual native launches without CDP cannot attach.</p>
     <h3 className="h3">WebDriver bridge (optional)</h3>
     {wdError && <p className="err-text">{wdError}</p>}
     {wd && <ul className="muted small">
@@ -271,8 +261,7 @@ function AdbDevicesPanel({ toast }) {
     catch (e) { toast(e.message, 'error'); }
   };
   return <section className="panel"><h2>Local Android devices (ADB)</h2>
-    <p className="muted">{report?.note || 'User-owned USB/network devices via host adb. Not a cloud phone farm.'}</p>
-    {diag?.mockMode && <p className="notice warn">Mock adb (PM_MOCK_ADB) — CI/dev only. Real USB behavior is not verified until adb is on PATH with a physical device.</p>}
+    {diag?.mockMode &&<p className="notice warn">Mock adb (PM_MOCK_ADB) — CI/dev only. Real USB behavior is not verified until adb is on PATH with a physical device.</p>}
     {diag && <p className="muted small">{diag.versionLine || 'adb version unknown'} · {diag.counts?.device || 0} ready, {diag.counts?.unauthorized || 0} unauthorized, {diag.counts?.offline || 0} offline
       {diag.selectedSerial && <> · Selected <code>{diag.selectedSerial}</code>{diag.selectedPresent ? '' : ' (missing)'}</>}</p>}
     {diag?.recoveryHints?.length > 0 && <ul className="muted small">{diag.recoveryHints.map(h => <li key={h}>{h}</li>)}</ul>}
@@ -328,7 +317,7 @@ function AutomationDriversPanel({ toast, settings, onSettingsChange }) {
     setBusy(false);
   };
   return <section className="panel"><h2>WebDriver helpers (optional cache)</h2>
-    <p className="muted">ChromeDriver and geckodriver are <strong>not</strong> bundled in the offline installer. You can cache verified builds under your data folder after opt-in. CfT ChromeDriver matches pinned Chromium {report?.chromedriver?.pinnedBrowserVersion || '…'}; geckodriver is Mozilla MPL-2.0. You can still use <code>PM_CHROMEDRIVER_PATH</code> / <code>PM_GECKODRIVER_PATH</code> or PATH.</p>
+    <p className="muted">Geckodriver is Mozilla MPL-2.0.</p>
     <label className="check"><input type="checkbox" checked={!!settings.automationDriversOptIn} onChange={e => onSettingsChange({ ...settings, automationDriversOptIn: e.target.checked })} /> I want to download automation drivers into my Azwah Multi Browser data folder (explicit opt-in)</label>
     {report && <ul className="muted">
       <li>ChromeDriver: {report.chromedriver.installed ? <>installed <code>{report.chromedriver.path}</code></> : 'not cached'}</li>
@@ -339,7 +328,6 @@ function AutomationDriversPanel({ toast, settings, onSettingsChange }) {
       <button disabled={busy || !settings.automationDriversOptIn} onClick={() => install('geckodriver')}>Download geckodriver</button>
       <button disabled={busy || !settings.automationDriversOptIn} onClick={() => install('both')}>Download both</button>
     </div>
-    {!settings.automationDriversOptIn && <p className="muted">Save settings with opt-in checked, then download.</p>}
   </section>;
 }
 

@@ -9,12 +9,8 @@ export function HumanInputPanel({ profileId, profiles, toast }) {
   const [deterministic, setDeterministic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [caps, setCaps] = useState(null);
   const selected = profiles.find(p => p.id === profileId);
   const canType = selected?.running && profileId;
-  useEffect(() => {
-    api('/api/human-input').then(setCaps).catch(() => {});
-  }, []);
   useEffect(() => {
     if (!profileId) return;
     const poll = () => api(`/api/profiles/${profileId}/human-input/status`).then(s => setTyping(!!s.active)).catch(() => {});
@@ -47,8 +43,7 @@ export function HumanInputPanel({ profileId, profiles, toast }) {
   };
   const ff = selected?.browserEngine === 'firefox';
   return <section className="panel"><h2>Human input (UI testing)</h2>
-    <p className="muted">Authorized keystroke emulation only — not for CAPTCHA or account bypass. Chromium uses CDP; Firefox uses geckodriver when automation is enabled.</p>
-    {caps && <p className="muted small">Special keys: {caps.specialKeys?.slice(0, 6).join(', ')}… — use <code>{'{Enter}'}</code> syntax in text.</p>}
+    <p className="muted">Authorized keystroke emulation only — not for CAPTCHA or account bypass.</p>
     <label>CSS selector (optional focus target)<input value={selector} onChange={e => setSelector(e.target.value)} placeholder="#email or [name=q]" /></label>
     <label>Text<textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></label>
     <div className="two">
@@ -61,6 +56,5 @@ export function HumanInputPanel({ profileId, profiles, toast }) {
       <button disabled={!typing || !profileId} onClick={cancel}>Cancel typing</button>
     </div>
     {!canType && profileId && <p className="muted">Launch this profile with automation and keep it running.</p>}
-    {ff && canType && <p className="muted small">Firefox path requires geckodriver on PATH or cached under Settings → automation drivers.</p>}
   </section>;
 }

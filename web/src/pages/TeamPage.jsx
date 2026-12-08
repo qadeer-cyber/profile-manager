@@ -27,7 +27,7 @@ export function TeamPage() {
 
   return <>
     <header className="page-head">
-      <div><h1>Team</h1><p className="muted">Share workspaces with teammates through the encrypted sync relay. Each member gets a one-time device token and per-workspace roles. Profiles, cookies and proxy passwords are never shared here — only who may pull or push which workspace.</p></div>
+      <div><h1>Team</h1><p className="muted">Profiles, cookies and proxy passwords are never shared here.</p></div>
       <div className="row"><button className="primary" onClick={() => setDialog({ kind: 'new' })}>Add member</button></div>
     </header>
 
@@ -107,7 +107,6 @@ function RolesDialog({ member, workspaces, onClose, onDone, toast }) {
     } catch (e) { toast(e.message, 'error'); }
   };
   return <Dialog title={`Workspace roles — ${member.name}`} onClose={onClose} footer={<button className="primary" onClick={onClose}>Done</button>}>
-    <p className="muted small">“Can view” lets this member pull the shared workspace; “Can edit” also lets them push changes.</p>
     {!workspaces.length && <p className="muted">Create a workspace first to share it.</p>}
     <div className="team-role-grid">
       {workspaces.map(ws => <div className="team-role-row" key={ws.id}>
@@ -143,7 +142,7 @@ function RelaySetup({ members }) {
   const ready = members.filter(m => m.hasToken && !m.disabled && m.workspaces.length).length;
   return <section className="panel team-relay">
     <header className="row"><h2>Relay setup</h2><button onClick={() => { setOpen(o => !o); if (!open) load(); }}>{open ? 'Hide' : 'Show relay principals'}</button></header>
-    <p className="muted small">The self-hosted relay (<code>scripts/workspace-sync-server.mjs</code>) authorises teammates from a <code>principals</code> list. {ready} member{ready === 1 ? '' : 's'} are ready to connect. Paste the block below into your relay config’s <code>principals</code> field and restart it. It holds only token hashes — no tokens or profile data.</p>
+    <p className="muted small">{ready} member{ready === 1 ? '' : 's'} ready to connect.</p>
     {open && <>
       <pre className="code-block" aria-label="Relay principals JSON">{JSON.stringify({ principals: principals || [] }, null, 2)}</pre>
       <button onClick={async () => { try { await navigator.clipboard.writeText(JSON.stringify({ principals: principals || [] }, null, 2)); toast('Principals copied', 'success'); } catch { toast('Copy failed', 'error'); } }}>Copy principals</button>
