@@ -59,6 +59,10 @@ import {
   assertWorkspaceAccess, vaultStorageAvailable, exportWorkspaceBundle, bulkAssignProfilesToWorkspace, importWorkspaceBundle,
 } from './workspaces.js';
 import {
+  listMembers, getMember, createMember, updateMember, deleteMember,
+  rotateToken, revokeToken, setWorkspaceRole, syncPrincipals,
+} from './team.js';
+import {
   configureCookieRobot, createCookieRobotJob, getCookieRobotJob, listCookieRobotJobs, cancelCookieRobotJob, retryCookieRobotJob, cookieRobotReport,
 } from './cookie-robot-jobs.js';
 import { buildProfileConfigDocument, profileConfigJsonSchema, normalizeProfileConfigInput, profileConfigWarnings } from './profile-config-engine.js';
@@ -109,6 +113,7 @@ import { buildEndpoint, createAccount, deleteAccount, listAccounts, listWebshare
 import { hostHardware, observeBrowser, UNSUPPORTED_OVERRIDES } from './hardware.js';
 import { advancedLaunchPlan } from './advanced-launch.js';
 import { fingerprintFindings, readPreviousObservation } from './fingerprint-consistency.js';
+import { assessProfileConsistency } from './consistency-engine.js';
 import { FINGERPRINT_CATEGORIES, verificationByCategory } from './fingerprint-catalog.js';
 import { assertDevicePresetSupported, describeHost, hostLabel, presetMatrix } from './device-identity.js';
 const HOST_DEVICE = describeHost(process.platform, os.release(), typeof os.version === 'function' ? os.version() : '');
@@ -189,6 +194,8 @@ const SETTINGS_DEFAULTS = {
   maxConcurrentLaunches: 2,
   launchReservationSeconds: 120,
   automationDriversOptIn: false,
+  strictProxyExitPinning: false,
+  autoRestartOnCrash: false,
   proxyHealthIntervalMinutes: 0,
 };
 
@@ -217,7 +224,7 @@ const row2p = (r, batch) => {
   if (lib) {
     proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
       // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
-      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, testedAt: lib.last_tested_at ?? null } };
+      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, latencyMs: lib.last_test_latency_ms ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
   }
   delete r.proxy; // legacy inline column (cleared by migration v6)
@@ -1677,6 +1684,28 @@ function mountProxyRoutes(r) {
     throw err(400, 'mode must be direct or library');
   }));
 }
+function mountTeam(router) {
+  // Team roster + per-workspace share roles for the encrypted sync relay. A device access token is returned in
+  // plaintext ONLY by the create and rotate routes, once; it is stored hashed and never read back.
+  router.get('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(listMembers()); }));
+  router.get('/team/members/:id', wrap((req, res) => {
+    const m = getMember(req.params.id);
+    if (!m) throw err(404, 'Member not found');
+    res.set('Cache-Control', 'no-store'); res.json(m);
+  }));
+  router.post('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.status(201).json(createMember(req.body || {})); }));
+  router.patch('/team/members/:id', wrap((req, res) => res.json(updateMember(req.params.id, req.body || {}))));
+  router.delete('/team/members/:id', wrap((req, res) => { deleteMember(req.params.id); res.status(204).end(); }));
+  router.post('/team/members/:id/token/rotate', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(rotateToken(req.params.id)); }));
+  router.post('/team/members/:id/token/revoke', wrap((req, res) => res.json(revokeToken(req.params.id))));
+  router.put('/team/members/:id/workspaces/:workspaceId', wrap((req, res) => {
+    const role = req.body?.role ?? null;
+    res.json(setWorkspaceRole(req.params.id, req.params.workspaceId, role));
+  }));
+  // The principals the relay would authorise right now, for the sync setup screen. Hashes only, never tokens.
+  router.get('/team/principals', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(syncPrincipals()); }));
+}
+
 function mountWorkspace(router) {
   router.post('/workspaces/:id/sync/push', wrap(async (req, res) => {
     res.json(await pushWorkspaceSnapshot(req.params.id, req.body || {}));
@@ -1931,6 +1960,17 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   ui.post('/profiles/:id/launch', wrap(async (req, res) => res.json(await doLaunch(req.params.id, req.body))));
   ui.post('/profiles/:id/launch/cancel', wrap(async (req, res) => res.json(engine.cancelLaunch(req.params.id))));
   ui.get('/profiles/:id/launch-status', wrap(async (req, res) => { must(req.params.id); res.json(engine.launchStatus(req.params.id)); }));
+  // Pre-launch (static) consistency: analyse the saved settings against the proxy's known exit, no browser needed.
+  ui.get('/profiles/:id/consistency', wrap((req, res) => {
+    const p = must(req.params.id);
+    const cached = getSetting('proxy-location:' + p.id, null);
+    const proxyLocation = cached && cached.proxyId === (p.proxy?.id ?? null)
+      && (cached.proxyRevision ?? null) === (p.proxy?.revision ?? null) && cached.expiresAt > Date.now() ? cached : null;
+    res.json(assessProfileConsistency({
+      advanced: p.advancedSettings || {}, browserSettings: p.browserSettings || {},
+      webrtc: p.webrtcSettings || { mode: 'browser_default' }, proxy: p.proxy || null, proxyLocation,
+    }));
+  }));
   ui.get('/resources', wrap((req, res) => res.json(engine.resourceSnapshot())));
   ui.get('/monitoring', wrap(async (req, res) => {
     res.json(await buildMonitoringReport(engine.monitoringSessions(), { refresh: req.query.refresh !== '0' }));
@@ -1947,6 +1987,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(ui);
   mountProfileOps(ui, { managedSessions: Boolean(uiToken) });
   mountWorkspace(ui);
+  mountTeam(ui);
   mountProviderRoutes(ui);
   ui.post('/proxy/test', wrap(async (req, res) => res.json(await testProxy(req.body.proxy || req.body))));
   ui.post('/profiles/:id/test-proxy', wrap(async (req, res) => {
@@ -1994,6 +2035,8 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
       setSetting('launchReservationSeconds', n);
     }
     if ('automationDriversOptIn' in b) setSetting('automationDriversOptIn', !!b.automationDriversOptIn);
+    if ('strictProxyExitPinning' in b) setSetting('strictProxyExitPinning', !!b.strictProxyExitPinning);
+    if ('autoRestartOnCrash' in b) setSetting('autoRestartOnCrash', !!b.autoRestartOnCrash);
     if ('proxyHealthIntervalMinutes' in b) {
       const n = Number(b.proxyHealthIntervalMinutes);
       if (!HEALTH_INTERVALS.includes(n)) throw err(400, `proxyHealthIntervalMinutes must be one of ${HEALTH_INTERVALS.join(', ')} (0 is off)`);
@@ -2083,6 +2126,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(v1);
   mountProfileOps(v1, { allowOverride: true });
   mountWorkspace(v1);
+  mountTeam(v1);
   mountProviderRoutes(v1);
   v1.get('/running', (req, res) => res.json(engine.runningIds().map(id => publicP(get(id)))));
   v1.post('/bulk/create', wrap((req, res) => {
