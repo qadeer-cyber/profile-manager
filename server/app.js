@@ -109,6 +109,7 @@ import { buildEndpoint, createAccount, deleteAccount, listAccounts, listWebshare
 import { hostHardware, observeBrowser, UNSUPPORTED_OVERRIDES } from './hardware.js';
 import { advancedLaunchPlan } from './advanced-launch.js';
 import { fingerprintFindings, readPreviousObservation } from './fingerprint-consistency.js';
+import { assessProfileConsistency } from './consistency-engine.js';
 import { FINGERPRINT_CATEGORIES, verificationByCategory } from './fingerprint-catalog.js';
 import { assertDevicePresetSupported, describeHost, hostLabel, presetMatrix } from './device-identity.js';
 const HOST_DEVICE = describeHost(process.platform, os.release(), typeof os.version === 'function' ? os.version() : '');
@@ -1933,6 +1934,17 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   ui.post('/profiles/:id/launch', wrap(async (req, res) => res.json(await doLaunch(req.params.id, req.body))));
   ui.post('/profiles/:id/launch/cancel', wrap(async (req, res) => res.json(engine.cancelLaunch(req.params.id))));
   ui.get('/profiles/:id/launch-status', wrap(async (req, res) => { must(req.params.id); res.json(engine.launchStatus(req.params.id)); }));
+  // Pre-launch (static) consistency: analyse the saved settings against the proxy's known exit, no browser needed.
+  ui.get('/profiles/:id/consistency', wrap((req, res) => {
+    const p = must(req.params.id);
+    const cached = getSetting('proxy-location:' + p.id, null);
+    const proxyLocation = cached && cached.proxyId === (p.proxy?.id ?? null)
+      && (cached.proxyRevision ?? null) === (p.proxy?.revision ?? null) && cached.expiresAt > Date.now() ? cached : null;
+    res.json(assessProfileConsistency({
+      advanced: p.advancedSettings || {}, browserSettings: p.browserSettings || {},
+      webrtc: p.webrtcSettings || { mode: 'browser_default' }, proxy: p.proxy || null, proxyLocation,
+    }));
+  }));
   ui.get('/resources', wrap((req, res) => res.json(engine.resourceSnapshot())));
   ui.get('/monitoring', wrap(async (req, res) => {
     res.json(await buildMonitoringReport(engine.monitoringSessions(), { refresh: req.query.refresh !== '0' }));
