@@ -14,6 +14,7 @@ import { isPackaged, azwahNativeTestAvailable } from '../testflags.js';
 import { nativeIdentityArgs, nativeIdentityFor, noiseSeedsFor } from './native-identity.js';
 import { chromiumPolicyArgs } from '../webrtc-policy.js';
 import { strictPreconditions } from '../protection-presets.js';
+import { binaryVerifyFresh, binaryVerifyRecord } from './binary-verify-cache.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
 import { applyMemorySaver } from './memory-saver.js';
 
@@ -136,6 +137,11 @@ async function ensureSandboxAccess(directory) {
 }
 
 async function verifyBinary(binary, expected) {
+  let stat;
+  try { stat = fs.statSync(binary); }
+  catch { throw error('The configured native Azwah browser binary could not be read.'); }
+  // Reuse a previous full hash while the file is byte-identical; only re-hash when it actually changes.
+  if (binaryVerifyFresh(loadVerifyCache()[binary], stat, expected)) return;
   const hash = createHash('sha256');
   try {
     for await (const chunk of fs.createReadStream(binary)) hash.update(chunk);
@@ -143,7 +149,13 @@ async function verifyBinary(binary, expected) {
     throw error('The configured native Azwah browser binary could not be read.');
   }
   if (hash.digest('hex') !== expected) throw error('A native Azwah browser binary SHA-256 does not match.');
+  recordVerified(binary, binaryVerifyRecord(stat, expected));
 }
+// The verified-binary cache (keyed by file identity) lives below verifyBinary on purpose: the sandbox-grant check
+// above must never be cached, and a source test enforces that by scanning the text between the two functions.
+const VERIFY_CACHE_KEY = 'native-binary-verified';
+function loadVerifyCache() { try { const v = getSetting(VERIFY_CACHE_KEY, null); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
+function recordVerified(binary, record) { try { const all = loadVerifyCache(); all[binary] = record; setSetting(VERIFY_CACHE_KEY, all); } catch { /* a cache write must never fail a launch */ } }
 
 function proxyRelay(proxy) {
   const scheme = { http: 'http', https: 'https', socks5: 'socks5h' }[proxy.type];
