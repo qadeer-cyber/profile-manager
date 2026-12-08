@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.9'
-  SOURCE_SHA: ca4f838f4a8fa26cad77b4222f0612ffd9ac5428
-  ACCEPTANCE_RUN: '47817664031'
-  EXPECTED_SHA256: 'eb8eb3d5eb97fea027eaa4cccf233cf45f73df9fa58c11c4a8ce705b6c6d93cc'
+  VERSION: '2.0.0-beta.10'
+  SOURCE_SHA: 0f30bb7689fc3b0ebf5c36340e7cd76e63113e35
+  ACCEPTANCE_RUN: '48051522627'
+  EXPECTED_SHA256: 'e388d9248c942bb85cfd9373bbf7f788b2eb9a7996dbe4ebd5910db504ae260b'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
