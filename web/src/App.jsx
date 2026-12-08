@@ -134,6 +134,8 @@ export function App() {
       setEventsLog(l => [...l.slice(-50), e]);
       if (e.type === 'profile:page-crashed') toast(`${e.name || 'A profile'}: a page crashed ("Aw, Snap!"). Reload the tab; if it keeps happening, copy the lifecycle report from Diagnostics and send it.`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'profile:crashed') toast(`${e.name || 'A profile'}: ${crashSummary(e.error)}`, 'error', `${e.type}|${e.id}|${e.at}`);
+      if (e.type === 'profile:crash-restart') toast(`${e.name || 'A profile'}: crashed — restarting automatically (attempt ${e.attempt}/${e.maxAttempts}).`, 'info', `${e.type}|${e.id}|${e.at}`);
+      if (e.type === 'profile:crash-restart-stopped') toast(`${e.name || 'A profile'}: crashed too many times; automatic restart stopped. Start it again when ready.`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'browser:install' && e.state === 'done') { toast('Chromium installed', 'success'); setBrowserMissing(false); }
       if (e.type === 'browser:install' && e.state === 'failed') toast('Chromium download failed: ' + e.error, 'error');
       if (!refreshesNow(e)) reloadMeta();

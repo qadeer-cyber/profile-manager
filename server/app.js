@@ -190,6 +190,7 @@ const SETTINGS_DEFAULTS = {
   launchReservationSeconds: 120,
   automationDriversOptIn: false,
   strictProxyExitPinning: false,
+  autoRestartOnCrash: false,
   proxyHealthIntervalMinutes: 0,
 };
 
@@ -1996,6 +1997,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
     }
     if ('automationDriversOptIn' in b) setSetting('automationDriversOptIn', !!b.automationDriversOptIn);
     if ('strictProxyExitPinning' in b) setSetting('strictProxyExitPinning', !!b.strictProxyExitPinning);
+    if ('autoRestartOnCrash' in b) setSetting('autoRestartOnCrash', !!b.autoRestartOnCrash);
     if ('proxyHealthIntervalMinutes' in b) {
       const n = Number(b.proxyHealthIntervalMinutes);
       if (!HEALTH_INTERVALS.includes(n)) throw err(400, `proxyHealthIntervalMinutes must be one of ${HEALTH_INTERVALS.join(', ')} (0 is off)`);

@@ -16,6 +16,7 @@ export { pendingLaunchCount };
 import { hostResourceSample, profileResourceRows } from './resource-monitor.js';
 import { nativeCrashLines, crashLogFollower } from './browser-runtime/native-crash-log.js';
 import { recoverySnapshot, sweepAbandonedLocks } from './crash-recovery.js';
+import { recordCrashAndPlan, clearCrashHistory, eligibleForAutoRestart } from './crash-restart.js';
 import { chromiumIdentity } from './chromium-identity.js';
 import { extensionLaunchPlan } from './extensions.js';
 import { installRegionalLocale } from './regional-locale.js';
@@ -191,6 +192,8 @@ export function recoveryStatus() {
 
 export function launch(p, opts = {}) {
   assertProfileOperationAvailable(p.id);
+  // A manual (user) launch is a fresh intent: reset the crash-loop budget. Auto-restarts keep it so a loop is caught.
+  if (!opts.autoRestart) clearCrashHistory(p.id);
   if (live.has(p.id)) return Promise.resolve(runInfo(p.id));
   const closing = settling.get(p.id);
   if (closing?.done) return closing.done.then(() => launch(p, opts));
@@ -394,7 +397,7 @@ async function doLaunch(p, opts = {}) {
       const native = await launchFirefoxNative(fxPlan);
       markContextReady(metricsHandle);
       entry = {
-        ctx: null, runtime: 'native', engine: 'firefox', relayUrl: fxPlan.relayUrl, launchId: randomUUID(), browserPid: native.browserPid,
+        ctx: null, runtime: 'native', engine: 'firefox', relayUrl: fxPlan.relayUrl, launchId: randomUUID(), browserPid: native.browserPid, profile: p,
         stopping: false, closed: false, proc: native.proc, exitCode: null, exitSignal: null,
         exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline: readPreferences(dir), closeReason: null,
         launchSnapshot: proxyLaunchSnapshot(p.proxy), diagnosticHeadless: fxPlan.headless, diagnosticStart: null,
@@ -449,7 +452,7 @@ async function doLaunch(p, opts = {}) {
       relayUrl = native.relayUrl || relayUrl;
       markContextReady(metricsHandle);
       entry = {
-        ctx: null, runtime: 'native', engine: 'chromium', relayUrl, launchId: randomUUID(), browserPid: native.browserPid,
+        ctx: null, runtime: 'native', engine: 'chromium', relayUrl, launchId: randomUUID(), browserPid: native.browserPid, profile: p,
         stopping: false, closed: false, proc: native.proc, exitCode: null, exitSignal: null,
         exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline, closeReason: null,
         launchSnapshot: proxyLaunchSnapshot(p.proxy), diagnosticHeadless: false, diagnosticStart: null,
@@ -542,7 +545,7 @@ async function doLaunch(p, opts = {}) {
     });
     for (const page of ctx.pages()) watchPermissions(page);
     ctx.on('page', watchPermissions);
-    entry = { ctx, runtime: 'playwright', relayUrl, launchId: randomUUID(), browserPid: null,
+    entry = { ctx, runtime: 'playwright', relayUrl, launchId: randomUUID(), browserPid: null, profile: p,
       stopping: false, closed: false, proc: null, exitCode: null, exitSignal: null,
       exitType: null, exitTypeState: null, exitTypeFresh: false, preferencesBaseline, closeReason: null,
       // Sanitized launch-time proxy only. The classifier never reads this field.
@@ -956,7 +959,9 @@ async function finishClose(id, e) {
       try { setStatus(id, { last_error: message }); } catch {}
       emit('profile:crashed', id, { error: message });
       emit('profile:stopped', id, { error: message });
+      maybeAutoRestart(id, e);
     } else if (outcome === 'stopped') {
+      clearCrashHistory(id);
       try { setStatus(id, { last_error: null }); } catch {}
       if (e.restoreTabs && dir) {
         try {
@@ -984,6 +989,35 @@ async function finishClose(id, e) {
   if (e.relayUrl) await closeAnonymizedProxy(e.relayUrl, true).catch(() => {});
   e.detachTermination?.();
   e.closed = true;
+}
+
+// Opt-in: a profile whose browser crashed (not a user Stop, not a proxy-identity relaunch) is re-launched
+// automatically, with a crash-loop guard (server/crash-restart.js). Off unless autoRestartOnCrash is set.
+function maybeAutoRestart(id, e) {
+  // A proxy exit identity change closes the browser deliberately; the rotation path relaunches it, not this.
+  if (e.requestStop && e.exitCode === PROXY_IDENTITY_EXIT) return;
+  const enabled = !!getSetting('autoRestartOnCrash', false);
+  const superseded = live.has(id) || launching.has(id);
+  if (!eligibleForAutoRestart({ enabled, stopping: e.stopping, superseded, outcome: 'error' })) return;
+  const p = e.profile;
+  if (!p) return;
+  const plan = recordCrashAndPlan(id);
+  if (!plan.restart) {
+    const minutes = Math.round(plan.windowMs / 60000);
+    const message = `Browser crashed ${plan.attempt} times within ${minutes} min; automatic restart stopped. Start the profile again when ready.`;
+    try { setStatus(id, { last_error: message }); } catch {}
+    emit('profile:crash-restart-stopped', id, { attempts: plan.attempt, windowMs: plan.windowMs });
+    return;
+  }
+  emit('profile:crash-restart', id, { attempt: plan.attempt, maxAttempts: plan.maxAttempts });
+  const delay = Math.min(1500 * plan.attempt, 6000);
+  const timer = setTimeout(() => {
+    if (live.has(id) || launching.has(id)) return; // user (or anything) started it first
+    launch(p, { autoRestart: true }).catch(err => {
+      try { setStatus(id, { last_error: `Automatic restart failed: ${err?.message || err}` }); } catch {}
+    });
+  }, delay);
+  timer.unref?.();
 }
 
 // Health monitor: detects browsers that died without Playwright noticing (e.g. killed externally).
