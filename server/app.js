@@ -59,6 +59,10 @@ import {
   assertWorkspaceAccess, vaultStorageAvailable, exportWorkspaceBundle, bulkAssignProfilesToWorkspace, importWorkspaceBundle,
 } from './workspaces.js';
 import {
+  listMembers, getMember, createMember, updateMember, deleteMember,
+  rotateToken, revokeToken, setWorkspaceRole, syncPrincipals,
+} from './team.js';
+import {
   configureCookieRobot, createCookieRobotJob, getCookieRobotJob, listCookieRobotJobs, cancelCookieRobotJob, retryCookieRobotJob, cookieRobotReport,
 } from './cookie-robot-jobs.js';
 import { buildProfileConfigDocument, profileConfigJsonSchema, normalizeProfileConfigInput, profileConfigWarnings } from './profile-config-engine.js';
@@ -1680,6 +1684,28 @@ function mountProxyRoutes(r) {
     throw err(400, 'mode must be direct or library');
   }));
 }
+function mountTeam(router) {
+  // Team roster + per-workspace share roles for the encrypted sync relay. A device access token is returned in
+  // plaintext ONLY by the create and rotate routes, once; it is stored hashed and never read back.
+  router.get('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(listMembers()); }));
+  router.get('/team/members/:id', wrap((req, res) => {
+    const m = getMember(req.params.id);
+    if (!m) throw err(404, 'Member not found');
+    res.set('Cache-Control', 'no-store'); res.json(m);
+  }));
+  router.post('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.status(201).json(createMember(req.body || {})); }));
+  router.patch('/team/members/:id', wrap((req, res) => res.json(updateMember(req.params.id, req.body || {}))));
+  router.delete('/team/members/:id', wrap((req, res) => { deleteMember(req.params.id); res.status(204).end(); }));
+  router.post('/team/members/:id/token/rotate', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(rotateToken(req.params.id)); }));
+  router.post('/team/members/:id/token/revoke', wrap((req, res) => res.json(revokeToken(req.params.id))));
+  router.put('/team/members/:id/workspaces/:workspaceId', wrap((req, res) => {
+    const role = req.body?.role ?? null;
+    res.json(setWorkspaceRole(req.params.id, req.params.workspaceId, role));
+  }));
+  // The principals the relay would authorise right now, for the sync setup screen. Hashes only, never tokens.
+  router.get('/team/principals', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(syncPrincipals()); }));
+}
+
 function mountWorkspace(router) {
   router.post('/workspaces/:id/sync/push', wrap(async (req, res) => {
     res.json(await pushWorkspaceSnapshot(req.params.id, req.body || {}));
@@ -1961,6 +1987,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(ui);
   mountProfileOps(ui, { managedSessions: Boolean(uiToken) });
   mountWorkspace(ui);
+  mountTeam(ui);
   mountProviderRoutes(ui);
   ui.post('/proxy/test', wrap(async (req, res) => res.json(await testProxy(req.body.proxy || req.body))));
   ui.post('/profiles/:id/test-proxy', wrap(async (req, res) => {
@@ -2099,6 +2126,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(v1);
   mountProfileOps(v1, { allowOverride: true });
   mountWorkspace(v1);
+  mountTeam(v1);
   mountProviderRoutes(v1);
   v1.get('/running', (req, res) => res.json(engine.runningIds().map(id => publicP(get(id)))));
   v1.post('/bulk/create', wrap((req, res) => {

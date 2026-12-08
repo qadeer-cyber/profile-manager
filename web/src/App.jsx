@@ -11,6 +11,7 @@ import { DiagnosticsPage } from './pages/DiagnosticsPage.jsx';
 import { TrashPage } from './pages/TrashPage.jsx';
 import { TemplatesPage } from './pages/TemplatesPage.jsx';
 import { WorkspacesPage } from './pages/WorkspacesPage.jsx';
+import { TeamPage } from './pages/TeamPage.jsx';
 import { CookieRobotPage } from './pages/CookieRobotPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { MonitoringPage } from './pages/MonitoringPage.jsx';
@@ -41,7 +42,7 @@ function FleetBar({ total, running, errors, proxyFailed, onShow }) {
   </div>;
 }
 const NAV = [['profiles', 'Profiles'], ['proxies', 'Proxies'], ['extensions', 'Extensions'], ['workspaces', 'Workspaces'], ['cookie-robot', 'Automation'], ...(SHOW_ADMIN ? [['license-admin', 'License admin']] : []), ['diagnostics', 'Help and diagnostics'], ['settings', 'Settings']];
-const MORE = [['dashboard', 'Dashboard'], ['templates', 'Templates'], ['monitoring', 'Monitoring'], ['activation', 'Edition']];
+const MORE = [['dashboard', 'Dashboard'], ['templates', 'Templates'], ['team', 'Team'], ['monitoring', 'Monitoring'], ['activation', 'Edition']];
 export function App() {
   const toast = useToast();
   const [updateRequest, setUpdateRequest] = useState(0);
@@ -185,7 +186,7 @@ export function App() {
         <div className="side-section">Manage</div>
         <button data-nav="trash" className={'nav' + (page === 'trash' ? ' sel' : '')} onClick={() => setPage('trash')}><Icon name="trash" />Trash <span className="count">{meta.trashCount ?? 0}</span></button>
         <button data-nav="backup" className={'nav' + (page === 'settings' && settingsEntry === 'backup' ? ' sel' : '')} onClick={() => { setSettingsEntry('backup'); setPage('settings'); setBackupRequest(value => value + 1); }}><Icon name="download" />Backup</button>
-        {MORE.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} onClick={() => setPage(k)}><Icon name={k} />{label}</button>)}
+        {MORE.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} onClick={() => setPage(k)}><Icon name={k === 'team' ? 'user' : k} />{label}</button>)}
         <details className="profile-scopes">
           <summary>Profile collections</summary>
         <button className={'nav' + (page === 'profiles' && scope === 'all' && folder === '__all' ? ' sel' : '')} onClick={() => { setScope('all'); showProfiles('__all'); }}><Icon name="profiles" />All profiles <span className="count">{meta.profileCount ?? ''}</span></button>
@@ -237,6 +238,7 @@ export function App() {
         {page === 'trash' && <TrashPage />}
         {page === 'templates' && <TemplatesPage reloadMeta={reloadMeta} profileCount={meta.profileCount ?? 0} />}
         {page === 'workspaces' && <WorkspacesPage onOpenProfiles={openWorkspaceProfiles} />}
+        {page === 'team' && <TeamPage />}
         {page === 'cookie-robot' && <CookieRobotPage />}
         {page === 'proxies' && <ProxiesPage />}
         {page === 'extensions' && <ExtensionsPage />}

@@ -215,6 +215,34 @@ export const migrations = [
   { version: 22, name: 'index on the saved MAC label', up: db => {
       db.exec(`CREATE INDEX IF NOT EXISTS idx_profiles_saved_mac_label ON profiles((${SAVED_MAC_LABEL_SQL}))`);
     } },
+  // Team roster + roles for the encrypted workspace sync relay. A member is a teammate's device: it holds only the
+  // SHA-256 of that device's access token (never the token itself) plus a short hint for display, an org role used
+  // for labelling and sensible defaults, and a per-workspace share role the relay understands (reader|writer).
+  // Nothing here stores profile contents, cookies, proxy credentials or the user's own identity — only who may pull
+  // or push which shared workspace. Revoking a member deletes its hash, which immediately invalidates its token.
+  { version: 23, name: 'team members and per-workspace share roles', up: db => {
+      db.exec(`CREATE TABLE IF NOT EXISTS team_members (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        org_role TEXT NOT NULL DEFAULT 'member' CHECK (org_role IN ('admin','member')),
+        token_sha256 TEXT CHECK (token_sha256 IS NULL OR token_sha256 GLOB '[0-9a-f]*'),
+        token_hint TEXT NOT NULL DEFAULT '',
+        token_rotated_at TEXT,
+        disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL)`);
+      // Each device token is unique across the roster so two members can never collide to the same principal.
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_team_members_token ON team_members(token_sha256) WHERE token_sha256 IS NOT NULL');
+      db.exec(`CREATE TABLE IF NOT EXISTS team_member_workspaces (
+        member_id TEXT NOT NULL REFERENCES team_members(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('reader','writer')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (member_id, workspace_id))`);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_team_member_workspaces_ws ON team_member_workspaces(workspace_id)');
+    } },
 ];
 
 // Copy the database file before any pending migration changes it. The copy is the

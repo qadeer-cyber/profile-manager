@@ -9,5 +9,6 @@ import './flightdeck.css';
 import './premium.css';
 import './calm.css';
 import './compact.css';
+import './team.css';
 
 createRoot(document.getElementById('root')).render(<Toasts><App /></Toasts>);
