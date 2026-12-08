@@ -76,7 +76,7 @@ export function ProxiesPage() {
       <section className="stat"><span>Templates</span><b>{summary.templates}</b></section>
       <section className="stat"><span>Provider accounts</span><b>{summary.providerAccounts}</b></section>
     </div>}
-    {analytics && <p className="muted small">{analytics.note} Local checks (7d): {analytics.checksLast7Days}{analytics.avgOkLatencyMs != null ? ` · avg ok latency ${analytics.avgOkLatencyMs} ms` : ''} · {analytics.profilesDirect} direct / {analytics.profilesAssigned} proxied profiles.</p>}
+    {analytics && <p className="muted small">{analytics.checksLast7Days} checks in last 7 days{analytics.avgOkLatencyMs != null ? ` · ${analytics.avgOkLatencyMs} ms avg latency` : ''} · {analytics.profilesDirect} direct / {analytics.profilesAssigned} proxied profiles</p>}
     {!!groups.length && <div className="chips">{groups.slice(0, 12).map(g => <button key={g.tag} type="button" className="tag" onClick={() => setTag(g.tag === '_untagged' ? '' : g.tag)}>{g.tag === '_untagged' ? 'Untagged' : g.tag} ({g.count})</button>)}</div>}
     {batch && <section className="notice batch-progress" role="status" aria-live="polite" aria-label="Proxy test progress">
       <div className="batch-line"><strong>{batch.running ? `Testing ${batch.done} of ${batch.total}…` : batchSummary({ ...batch, failed: batch.failedItems || [] })}</strong>
