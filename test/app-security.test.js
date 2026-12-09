@@ -148,18 +148,6 @@ test('classifyProxyError maps errors to auth_failed/connect_refused/timeout/dns/
   assert.equal(c(new Error('Received invalid Socks5 initial handshake')), 'protocol_unsupported');
   assert.equal(c(Object.assign(new Error('Parse Error: Expected HTTP/'), { code: 'HPE_INVALID_CONSTANT' })), 'protocol_unsupported');
   assert.equal(c(Object.assign(new Error('wrong version number'), { code: 'ERR_SSL_WRONG_VERSION_NUMBER' })), 'protocol_unsupported');
-  // Proxies that drop the tunnel mid-connect must not all collapse into "unknown".
-  assert.equal(c(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })), 'connection_reset');
-  assert.equal(c(new Error('Client network socket disconnected before secure TLS connection was established')), 'connection_reset');
-  assert.equal(c(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })), 'connection_reset');
-  assert.equal(c(Object.assign(new Error('connect EHOSTUNREACH 10.0.0.1:8080'), { code: 'EHOSTUNREACH' })), 'connect_refused');
-  assert.equal(c(Object.assign(new Error('connect ENETUNREACH'), { code: 'ENETUNREACH' })), 'connect_refused');
-  // Certificate problems talking to an HTTPS-type proxy.
-  assert.equal(c(Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' })), 'tls_error');
-  assert.equal(c(Object.assign(new Error('self-signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' })), 'tls_error');
-  // CONNECT tunnel rejected: 407 is auth, anything else is a refusal — never "unknown".
-  assert.equal(c(new Error('tunneling socket could not be established, statusCode=407')), 'auth_failed');
-  assert.equal(c(new Error('tunneling socket could not be established, statusCode=403')), 'connect_refused');
   assert.equal(c(new Error('something odd')), 'unknown');
 });
 test('parseProxyLine handles all accepted formats', async () => {

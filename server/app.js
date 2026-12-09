@@ -1,6 +1,6 @@
 import { lookupDbipNetwork } from './dbip-location.js';
 import { deriveMacLabel, randomMacLabel } from './mac-label.js';
-import { publicIp, resolveProxyLocation } from './proxy-location.js';
+import { publicIp, resolveProxyLocation, EXIT_ENDPOINTS } from './proxy-location.js';
 import { resolveWindowsChromeStable } from './browser-runtime/chrome-stable.js';
 import { predictStableLaunchMode } from './browser-runtime/stable-launch-mode.js';
 import { parseProxyLine } from './proxy-line.js';
@@ -1400,49 +1400,31 @@ function importProxies(b) {
 // Real request through the proxy to an IP-echo service, with classified errors.
 export function classifyProxyError(e) {
   const code = e?.code || '', msg = String(e?.message || e || '');
-  // A CONNECT tunnel the proxy refused: 407 means credentials, any other status is a plain refusal.
-  const tunnel = /tunn?el(ing|ling)? socket could not be established/i.test(msg) && /statusCode=(\d+)/.exec(msg);
-  if (tunnel) return tunnel[1] === '407' ? 'auth_failed' : 'connect_refused';
+  if (code === 'PROXY_REFUSED') return 'proxy_refused';
   if (/407|auth(entication)? (failed|required)|Socks5 Authentication failed|authentication/i.test(msg) || code === 'PROXY_AUTH') return 'auth_failed';
   if (code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) return 'connect_refused';
-  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH' || /EHOSTUNREACH|ENETUNREACH/.test(msg)) return 'connect_refused';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(msg)) return 'dns';
   if (code === 'ETIMEDOUT' || code === 'PROXY_TIMEOUT' || /timed? ?out/i.test(msg)) return 'timeout';
-  // Certificate problems reaching an HTTPS-type proxy (distinct from a wrong-protocol SSL framing error).
-  if (/CERT_|_CERT$|self.?signed certificate|unable to (verify|get local issuer)|certificate has expired|ERR_TLS/i.test(code + ' ' + msg)) return 'tls_error';
   if (/socks|handshake|Parse Error|HPE_|wrong version number|packet length too long|unknown protocol|invalid response|Bad response|EPROTO|ERR_SSL/i.test(msg) || /^HPE_|^ERR_SSL|EPROTO/.test(code)) return 'protocol_unsupported';
-  // The proxy accepted the socket then dropped it (very common with bad credentials, exhausted plans, or blocked exits).
-  if (code === 'ECONNRESET' || /ECONNRESET|socket hang up|socket disconnected before secure TLS/i.test(msg)) return 'connection_reset';
+  // The proxy accepted the connection and then dropped it (reset, closed before answering, hung up).
+  if (['ECONNRESET', 'EPIPE', 'ECONNABORTED'].includes(code) || /ECONNRESET|EPIPE|socket hang up|ended before receiving CONNECT|disconnected before secure TLS|socket closed/i.test(msg)) return 'connection_reset';
   return 'unknown';
 }
-// A human message for a classified proxy error code.
-function proxyFailMessage(error, timeoutMs) {
-  switch (error) {
-    case 'timeout': return `No response from proxy within ${timeoutMs} ms`;
-    case 'auth_failed': return 'Proxy authentication failed. Check the saved username and password.';
-    case 'connect_refused': return 'The proxy refused the connection. Check the host, port and that the plan is active.';
-    case 'dns': return 'Could not resolve the proxy host.';
-    case 'connection_reset': return 'The proxy accepted then dropped the connection. This usually means wrong credentials, an exhausted plan, or a blocked exit.';
-    case 'tls_error': return 'Could not establish a secure connection to the proxy (certificate problem).';
-    case 'protocol_unsupported': return 'The proxy spoke an unexpected protocol. Check the proxy type (HTTP / HTTPS / SOCKS5).';
-    default: return `Proxy connection failed (${error}).`;
-  }
-}
-// A target-reachability error (not a proxy-level one) is worth retrying on a second endpoint,
-// because some exits reset or block one host while serving others fine.
-const PROXY_TARGET_RETRYABLE = new Set(['connection_reset', 'tls_error', 'protocol_unsupported', 'unknown']);
-function proxyTestTargets() {
-  if (process.env.PROXY_TEST_URL) return [process.env.PROXY_TEST_URL];
-  // Primary over HTTPS (proves end-to-end TLS); fallback over HTTP for exits that block/reset the HTTPS host.
-  return ['https://api.ipify.org?format=json', 'http://api.ipify.org?format=json'];
-}
-async function runProxyTest(px) {
+const PROXY_TEST_MESSAGES = {
+  timeout: ms => `No response from proxy within ${ms} ms`,
+  auth_failed: () => 'Proxy authentication failed. Check the saved username and password.',
+  connect_refused: () => 'The proxy host refused the connection. Check the port and that the proxy is online.',
+  connection_reset: () => 'The proxy accepted the connection and then dropped it. Check the port, the protocol (HTTP or SOCKS5) and that the proxy allows this computer\u2019s IP.',
+};
+export async function runProxyTest(px, { targets: targetList } = {}) {
   const timeoutMs = Number(process.env.PM_PROXY_TEST_TIMEOUT_MS || 10000);
   const auth = px.username ? `${encodeURIComponent(px.username)}:${encodeURIComponent(px.password)}@` : '';
   const host = px.host;
   const authority = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const scheme = px.type === 'socks5' ? 'socks5h' : px.type;
   const url = `${scheme}://${auth}${authority}:${px.port}`; // https = TLS to the proxy itself
+  // One IP-echo service is not the proxy: when the proxy connects but a service does not answer, the next one is tried.
+  const targets = targetList || (process.env.PROXY_TEST_URL ? [process.env.PROXY_TEST_URL] : EXIT_ENDPOINTS);
   const t0 = Date.now();
   // Resolve the proxy host first so DNS problems are reported as `dns` rather than a generic timeout.
   if (!/^\[|^\d+\.\d+\.\d+\.\d+$/.test(host)) {
@@ -1452,35 +1434,51 @@ async function runProxyTest(px) {
     ]);
     if (dnsErr) return { ok: false, ip: null, error: 'dns', message: `Cannot resolve proxy host ${host}: ${dnsErr.code || dnsErr.message}`, latencyMs: Date.now() - t0 };
   }
+  // `viaProxy` is true once the proxy has answered the CONNECT with 200: from then on a failure belongs to the
+  // destination (the IP-echo service), not to the proxy.
   const attempt = target => new Promise(resolve => {
-    // A fresh agent per attempt: a reset socket must not be reused for the fallback target.
     const agent = px.type === 'socks5' ? new SocksProxyAgent(url, { timeout: timeoutMs }) : new HttpsProxyAgent(url, { timeout: timeoutMs, rejectUnauthorized: !proxyTestInsecureTls() });
-    let settled = false;
-    const done = v => { if (!settled) { settled = true; clearTimeout(hard); resolve(v); } };
-    const fail = e => { const error = classifyProxyError(e); done({ ok: false, ip: null, error, message: proxyFailMessage(error, timeoutMs) }); };
+    let settled = false, connectStatus = null;
+    const done = v => { if (!settled) { settled = true; clearTimeout(hard); resolve({ latencyMs: Date.now() - t0, ...v }); } };
+    const fail = e => {
+      const error = classifyProxyError(e);
+      const reached = px.type !== 'socks5' && connectStatus === 200;
+      done({ ok: false, ip: null, error, message: (PROXY_TEST_MESSAGES[error] || (() => `Proxy connection failed (${error}).`))(timeoutMs), viaProxy: reached });
+    };
     const hard = setTimeout(() => { req.destroy(); fail(Object.assign(new Error('timeout'), { code: 'PROXY_TIMEOUT' })); }, timeoutMs);
     const req = (target.startsWith('https') ? https : http).get(target, { agent }, resp => {
       let body = ''; resp.on('data', d => { if (body.length < 4096) body += d; });
       resp.on('end', () => {
         if (resp.statusCode === 407) return fail(Object.assign(new Error('Proxy authentication required (407)'), { code: 'PROXY_AUTH' }));
-        if (resp.statusCode !== 200) return done({ ok: false, ip: null, error: 'unknown', message: `IP lookup returned HTTP ${resp.statusCode}`, status: resp.statusCode });
+        // An HTTP proxy that does not answer the CONNECT with 200 (502, 503, 403, 429, ...) is refusing the tunnel; that reply
+        // is the proxy's, not the IP-echo service's.
+        if (connectStatus != null && connectStatus !== 200) return done({ ok: false, ip: null, error: 'proxy_refused', status: connectStatus, viaProxy: false,
+          message: `The proxy refused to open the connection (HTTP ${connectStatus}). It may be out of traffic, rate-limited, blocking this destination or not allowing this computer\u2019s IP.` });
+        if (resp.statusCode !== 200) return done({ ok: false, ip: null, error: 'lookup_failed', status: resp.statusCode, viaProxy: true, message: `The proxy connected, but the IP lookup service answered HTTP ${resp.statusCode}.` });
         let ip = null;
         try { ip = JSON.parse(body).ip ?? null; } catch { ip = body.trim().split(/\s/)[0] || null; }
         ip = publicIp(ip);
-        if (!ip) return done({ ok: false, ip: null, error: 'unknown', message: 'The proxy did not return a verified public IP.' });
+        if (!ip) return done({ ok: false, ip: null, error: 'lookup_failed', viaProxy: true, message: 'The proxy connected, but did not return a verified public IP.' });
         done({ ok: true, ip, error: null, message: null, status: resp.statusCode });
       });
       resp.on('error', fail);
     });
-    req.on('error', fail); // https-proxy-agent surfaces a non-200 CONNECT reply as a socket error here
+    req.on('proxyConnect', connect => { connectStatus = connect?.statusCode ?? null; });
+    req.on('error', fail);
   });
-  const targets = proxyTestTargets();
-  let res;
-  for (let i = 0; i < targets.length; i++) {
-    res = await attempt(targets[i]);
-    if (res.ok || !PROXY_TARGET_RETRYABLE.has(res.error) || i === targets.length - 1) break;
+  let last = null;
+  for (const target of targets) {
+    last = await attempt(target);
+    if (last.ok) return last;
+    // Only a destination-side failure (the proxy connected, the service did not answer usably) is worth another service.
+    if (!(last.viaProxy || last.error === 'lookup_failed')) break;
   }
-  return { ...res, latencyMs: Date.now() - t0 };
+  if (last.viaProxy && targets.length > 1) {
+    return { ...last, error: 'lookup_failed', inconclusive: true,
+      message: `The proxy connected, but none of the ${targets.length} IP lookup services answered usably (${last.message.replace(/\.$/, '')}). The proxy itself may be fine; try again later.` };
+  }
+  if (last.error === 'lookup_failed') last.inconclusive = true;
+  return last;
 }
 async function testLibraryProxy(id, previewLocation = false) {
   const r = mustProxy(id);
@@ -1489,16 +1487,22 @@ async function testLibraryProxy(id, previewLocation = false) {
   const proxy = { id, revision: r.updated_at, type: r.type, host: r.host, port: r.port, username: r.username, password };
   const res = await runProxyTest(proxy);
   const testedAt = new Date().toISOString();
-  db.prepare('UPDATE proxies SET last_test_status=?, last_test_ip=?, last_test_latency_ms=?, last_test_error=?, last_tested_at=? WHERE id=?')
-    .run(res.ok ? 'ok' : 'failed', res.ip, res.latencyMs, res.error, testedAt, id);
-  db.prepare('INSERT INTO proxy_checks (proxy_id, status, latency_ms, error, tested_at) VALUES (?,?,?,?,?)').run(id, res.ok ? 'ok' : 'failed', res.latencyMs, res.error, testedAt);
+  if (res.inconclusive) {
+    // The proxy connected but no IP lookup service answered: that says nothing about the proxy, so it is not marked failed
+    // (a failed mark shows "proxy failed" and stops Strict profiles from launching). The earlier verdict stays.
+    db.prepare('UPDATE proxies SET last_test_error=?, last_tested_at=? WHERE id=?').run(res.error, testedAt, id);
+  } else {
+    db.prepare('UPDATE proxies SET last_test_status=?, last_test_ip=?, last_test_latency_ms=?, last_test_error=?, last_tested_at=? WHERE id=?')
+      .run(res.ok ? 'ok' : 'failed', res.ip, res.latencyMs, res.error, testedAt, id);
+    db.prepare('INSERT INTO proxy_checks (proxy_id, status, latency_ms, error, tested_at) VALUES (?,?,?,?,?)').run(id, res.ok ? 'ok' : 'failed', res.latencyMs, res.error, testedAt);
+  }
   db.prepare('DELETE FROM proxy_checks WHERE proxy_id=? AND id NOT IN (SELECT id FROM proxy_checks WHERE proxy_id=? ORDER BY id DESC LIMIT 50)').run(id, id);
   let location, locationError;
   if (previewLocation && res.ok) {
     try { location = await resolveProxyLocation(proxy, { credentials: geoIpCredentials }); }
     catch (error) { locationError = error.message; }
   }
-  return { ok: res.ok, ip: res.ip, latencyMs: res.latencyMs, error: res.error, message: res.message, location, locationError,
+  return { ok: res.ok, ip: res.ip, latencyMs: res.latencyMs, error: res.error, message: res.message, inconclusive: res.inconclusive || undefined, location, locationError,
     network: await exitNetwork(res), proxy: publicProxy(proxyRow(id)) };
 }
 // Which network the exit IP belongs to (offline DB-IP ASN Lite). Diagnosis only.
