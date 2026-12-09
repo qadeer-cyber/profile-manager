@@ -1400,12 +1400,41 @@ function importProxies(b) {
 // Real request through the proxy to an IP-echo service, with classified errors.
 export function classifyProxyError(e) {
   const code = e?.code || '', msg = String(e?.message || e || '');
+  // A CONNECT tunnel the proxy refused: 407 means credentials, any other status is a plain refusal.
+  const tunnel = /tunn?el(ing|ling)? socket could not be established/i.test(msg) && /statusCode=(\d+)/.exec(msg);
+  if (tunnel) return tunnel[1] === '407' ? 'auth_failed' : 'connect_refused';
   if (/407|auth(entication)? (failed|required)|Socks5 Authentication failed|authentication/i.test(msg) || code === 'PROXY_AUTH') return 'auth_failed';
   if (code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) return 'connect_refused';
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH' || /EHOSTUNREACH|ENETUNREACH/.test(msg)) return 'connect_refused';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(msg)) return 'dns';
   if (code === 'ETIMEDOUT' || code === 'PROXY_TIMEOUT' || /timed? ?out/i.test(msg)) return 'timeout';
+  // Certificate problems reaching an HTTPS-type proxy (distinct from a wrong-protocol SSL framing error).
+  if (/CERT_|_CERT$|self.?signed certificate|unable to (verify|get local issuer)|certificate has expired|ERR_TLS/i.test(code + ' ' + msg)) return 'tls_error';
   if (/socks|handshake|Parse Error|HPE_|wrong version number|packet length too long|unknown protocol|invalid response|Bad response|EPROTO|ERR_SSL/i.test(msg) || /^HPE_|^ERR_SSL|EPROTO/.test(code)) return 'protocol_unsupported';
+  // The proxy accepted the socket then dropped it (very common with bad credentials, exhausted plans, or blocked exits).
+  if (code === 'ECONNRESET' || /ECONNRESET|socket hang up|socket disconnected before secure TLS/i.test(msg)) return 'connection_reset';
   return 'unknown';
+}
+// A human message for a classified proxy error code.
+function proxyFailMessage(error, timeoutMs) {
+  switch (error) {
+    case 'timeout': return `No response from proxy within ${timeoutMs} ms`;
+    case 'auth_failed': return 'Proxy authentication failed. Check the saved username and password.';
+    case 'connect_refused': return 'The proxy refused the connection. Check the host, port and that the plan is active.';
+    case 'dns': return 'Could not resolve the proxy host.';
+    case 'connection_reset': return 'The proxy accepted then dropped the connection. This usually means wrong credentials, an exhausted plan, or a blocked exit.';
+    case 'tls_error': return 'Could not establish a secure connection to the proxy (certificate problem).';
+    case 'protocol_unsupported': return 'The proxy spoke an unexpected protocol. Check the proxy type (HTTP / HTTPS / SOCKS5).';
+    default: return `Proxy connection failed (${error}).`;
+  }
+}
+// A target-reachability error (not a proxy-level one) is worth retrying on a second endpoint,
+// because some exits reset or block one host while serving others fine.
+const PROXY_TARGET_RETRYABLE = new Set(['connection_reset', 'tls_error', 'protocol_unsupported', 'unknown']);
+function proxyTestTargets() {
+  if (process.env.PROXY_TEST_URL) return [process.env.PROXY_TEST_URL];
+  // Primary over HTTPS (proves end-to-end TLS); fallback over HTTP for exits that block/reset the HTTPS host.
+  return ['https://api.ipify.org?format=json', 'http://api.ipify.org?format=json'];
 }
 async function runProxyTest(px) {
   const timeoutMs = Number(process.env.PM_PROXY_TEST_TIMEOUT_MS || 10000);
@@ -1414,8 +1443,6 @@ async function runProxyTest(px) {
   const authority = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const scheme = px.type === 'socks5' ? 'socks5h' : px.type;
   const url = `${scheme}://${auth}${authority}:${px.port}`; // https = TLS to the proxy itself
-  const agent = px.type === 'socks5' ? new SocksProxyAgent(url, { timeout: timeoutMs }) : new HttpsProxyAgent(url, { timeout: timeoutMs, rejectUnauthorized: !proxyTestInsecureTls() });
-  const target = process.env.PROXY_TEST_URL || 'https://api.ipify.org?format=json';
   const t0 = Date.now();
   // Resolve the proxy host first so DNS problems are reported as `dns` rather than a generic timeout.
   if (!/^\[|^\d+\.\d+\.\d+\.\d+$/.test(host)) {
@@ -1425,10 +1452,12 @@ async function runProxyTest(px) {
     ]);
     if (dnsErr) return { ok: false, ip: null, error: 'dns', message: `Cannot resolve proxy host ${host}: ${dnsErr.code || dnsErr.message}`, latencyMs: Date.now() - t0 };
   }
-  return await new Promise(resolve => {
+  const attempt = target => new Promise(resolve => {
+    // A fresh agent per attempt: a reset socket must not be reused for the fallback target.
+    const agent = px.type === 'socks5' ? new SocksProxyAgent(url, { timeout: timeoutMs }) : new HttpsProxyAgent(url, { timeout: timeoutMs, rejectUnauthorized: !proxyTestInsecureTls() });
     let settled = false;
-    const done = v => { if (!settled) { settled = true; clearTimeout(hard); resolve({ latencyMs: Date.now() - t0, ...v }); } };
-    const fail = e => { const error = classifyProxyError(e); done({ ok: false, ip: null, error, message: error === 'timeout' ? `No response from proxy within ${timeoutMs} ms` : error === 'auth' ? 'Proxy authentication failed. Check the saved username and password.' : `Proxy connection failed (${error}).` }); };
+    const done = v => { if (!settled) { settled = true; clearTimeout(hard); resolve(v); } };
+    const fail = e => { const error = classifyProxyError(e); done({ ok: false, ip: null, error, message: proxyFailMessage(error, timeoutMs) }); };
     const hard = setTimeout(() => { req.destroy(); fail(Object.assign(new Error('timeout'), { code: 'PROXY_TIMEOUT' })); }, timeoutMs);
     const req = (target.startsWith('https') ? https : http).get(target, { agent }, resp => {
       let body = ''; resp.on('data', d => { if (body.length < 4096) body += d; });
@@ -1443,11 +1472,15 @@ async function runProxyTest(px) {
       });
       resp.on('error', fail);
     });
-    req.on('error', e => {
-      // https-proxy-agent reports a non-200 CONNECT reply as a generic socket error; 407 is surfaced via the message on some versions
-      fail(e);
-    });
+    req.on('error', fail); // https-proxy-agent surfaces a non-200 CONNECT reply as a socket error here
   });
+  const targets = proxyTestTargets();
+  let res;
+  for (let i = 0; i < targets.length; i++) {
+    res = await attempt(targets[i]);
+    if (res.ok || !PROXY_TARGET_RETRYABLE.has(res.error) || i === targets.length - 1) break;
+  }
+  return { ...res, latencyMs: Date.now() - t0 };
 }
 async function testLibraryProxy(id, previewLocation = false) {
   const r = mustProxy(id);

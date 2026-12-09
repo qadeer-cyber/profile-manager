@@ -1,5 +1,5 @@
 import React from 'react';
-const MSG = { auth_failed: 'Credentials rejected', connect_refused: 'Connection refused', timeout: 'Timed out', dns: 'Host not found', protocol_unsupported: 'Wrong protocol', unknown: 'Failed' };
+const MSG = { auth_failed: 'Credentials rejected', connect_refused: 'Connection refused', timeout: 'Timed out', dns: 'Host not found', protocol_unsupported: 'Wrong protocol', connection_reset: 'Connection dropped', tls_error: 'TLS/certificate error', unknown: 'Failed' };
 export function ProxyTestResult({ r }) {
   if (!r) return null;
   if (r.busy) return <span className="muted">Testing…</span>;
