@@ -243,7 +243,6 @@ function ImportDialog({ onClose, onDone }) {
   };
   return <Dialog wide title="Import proxies" onClose={onClose} footer={res ? <button className="primary" onClick={onClose}>Done</button> : <><button onClick={onClose}>Cancel</button><button className="primary" disabled={!lines || lines > 1000 || busy} onClick={run}>{busy ? 'Importing…' : `Import ${plural(lines, 'line')}`}</button></>}>
     {!res ? <>
-      <p className="muted">One per line: <code>host:port</code>, <code>host:port:user:pass</code>, <code>scheme://host:port</code> or <code>scheme://user:pass@host:port</code>. Up to 1000 lines.</p>
       <textarea className="mono-input" rows="10" value={text} onChange={e => setText(e.target.value)} placeholder={'1.2.3.4:8080\nsocks5://user:pass@10.0.0.5:1080'} spellCheck="false" />
       <div className="two"><label>Type for lines without a scheme<select value={type} onChange={e => setType(e.target.value)}><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option></select></label>
         <label>Tags for all imported<input value={tags} onChange={e => setTags(e.target.value)} placeholder="e.g. batch-1" /></label></div>

@@ -389,7 +389,6 @@ function SyncDialog({ profiles, onClose, onStarted }) {
     setBusy(false);
   };
   return <Dialog title="Synchronize profiles" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={!confirmed || busy || !followers.length} onClick={start}>{busy ? 'Starting…' : 'Start'}</button></>}>
-    <p className="muted">Typing into password fields is never repeated.</p>
     <label>Leader<select value={leaderId} onChange={e => setLeaderId(e.target.value)}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <p className="muted">Followers: {followers.map(p => p.name).join(', ') || 'none'}</p>
     <label className="check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I want my actions in the leader repeated in {followers.length} profile{followers.length === 1 ? '' : 's'}.</label>

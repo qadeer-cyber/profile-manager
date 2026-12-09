@@ -43,7 +43,6 @@ export function HumanInputPanel({ profileId, profiles, toast }) {
   };
   const ff = selected?.browserEngine === 'firefox';
   return <section className="panel"><h2>Human input (UI testing)</h2>
-    <p className="muted">Authorized keystroke emulation only — not for CAPTCHA or account bypass.</p>
     <label>CSS selector (optional focus target)<input value={selector} onChange={e => setSelector(e.target.value)} placeholder="#email or [name=q]" /></label>
     <label>Text<textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></label>
     <div className="two">
@@ -55,6 +54,5 @@ export function HumanInputPanel({ profileId, profiles, toast }) {
       <button className="primary" disabled={busy || !canType || !text.trim()} onClick={run}>{busy ? 'Typing…' : 'Type into focused page'}</button>
       <button disabled={!typing || !profileId} onClick={cancel}>Cancel typing</button>
     </div>
-    {!canType && profileId && <p className="muted">Launch this profile with automation and keep it running.</p>}
   </section>;
 }

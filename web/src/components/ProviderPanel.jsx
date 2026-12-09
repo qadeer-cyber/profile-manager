@@ -60,7 +60,6 @@ export function ProviderPanel({ onChanged }) {
     setBusy(false);
   };
   return <section className="panel"><h2>Proxy providers</h2>
-    <p className="muted">Credentials are stored encrypted and are not shown again.</p>
     {error && <p className="err-text" role="alert">{error}</p>}
     <div className="provider-list">{catalog.map(item => <article key={item.id}><strong>{item.name}</strong><p className="muted">{item.notes}</p><a href={item.docs} target="_blank" rel="noreferrer">Documentation</a></article>)}</div>
     <div className="two">

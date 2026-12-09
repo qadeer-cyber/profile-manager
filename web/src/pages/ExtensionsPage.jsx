@@ -78,7 +78,7 @@ function ImportGeckoDialog({ onClose, onDone }) {
     setBusy(false);
   };
   return <Dialog title="Import Firefox extension" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Import</button></>}>
-    <p className="muted">Import an unpacked development folder or a <code>.xpi</code> into the local library. Import checks archive safety, not Mozilla signatures. Firefox verifies signing and compatibility during installation.</p><p className="notice warn">Use Manage in profile to permanently install a signed XPI into a running Firefox profile with automation enabled. Firefox performs cryptographic signature, certificate trust and compatibility checks. Enable/disable remains available in about:addons. Unpacked development folders are library inventory only.</p>
+    <p className="notice warn">Use Manage in profile to permanently install a signed XPI into a running Firefox profile with automation enabled. Firefox performs cryptographic signature, certificate trust and compatibility checks. Enable/disable remains available in about:addons. Unpacked development folders are library inventory only.</p>
     <label>Extension path<input autoFocus value={source} onChange={e => setSource(e.target.value)} placeholder="Absolute path to folder or .xpi" /></label>
   </Dialog>;
 }

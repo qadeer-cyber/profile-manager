@@ -14,7 +14,7 @@ import { DeviceIdentityFields, ProxyLaunchFields, FingerprintFields, IdentityFie
 import { UnavailableOptions, CategoryNotes, FixedCategory, ModeSegment } from './FingerprintCatalog.jsx';
 import { CookieManager } from './CookieManager.jsx';
 import { HardwarePanel } from './HardwarePanel.jsx';
-import { PROTECTION_FLAGS, PRESET_TEXT, presetOf, presetSettings, strictAvailability } from '../../../server/protection-presets.js';
+import { presetOf, presetSettings, strictAvailability } from '../../../server/protection-presets.js';
 
 export const emptyForm = { name: '', tags: '', folder: '', notes: '', workspaceId: '', automationEnabled: false, browserEngine: 'chromium', browserSettings: { locale: '', timezoneId: '', languages: [] }, webrtcSettings: { mode: 'browser_default' }, advancedSettings: structuredClone(DEFAULT_ADVANCED_SETTINGS), extensionAssignments: [], proxyMode: 'none', proxyId: '', proxy: { type: 'http', host: '', port: '', username: '', password: '' } };
 
@@ -193,7 +193,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
             <option value="chromium">Chromium</option>
             <option value="firefox">Firefox</option>
           </select></label>
-          <p className="muted hint">Manual launches use an independent browser process. Firefox uses the executable from Settings. Chromium extensions are not loaded on Firefox profiles. Profile templates are saved from the profile list when that action is available.</p>
           {f.browserEngine !== 'firefox' && <label>Chromium runtime<select aria-label="Chromium runtime" value={advanced.runtime || 'compatibility'}
             onChange={event => setAdvanced({ ...advanced, runtime: event.target.value })}>
             <option value="compatibility">Default (new profiles: AZWAH Chromium when installed)</option>
@@ -203,9 +202,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
             <option value="azwah-native">AZWAH Chromium (included with AZWAH, beta)</option>
             {initial.advancedSettings?.runtime === 'privacy' && <option value="privacy">Azwah Privacy Engine (experimental)</option>}
           </select></label>}
-          {f.browserEngine !== 'firefox' && advanced.runtime === 'azwah-native' && <p className="muted hint">
-            AZWAH's own Chromium build, included with the installer. Manual browsing only (no automation). It keeps its own browser storage, separate from Chrome Stable, and follows the assigned proxy, its timezone and location automatically.
-          </p>}
           {f.browserEngine !== 'firefox' && (advanced.runtime === 'azwah-native' || (isNewProfile && advanced.runtime === 'compatibility' && protection?.available && !f.automationEnabled)) && <fieldset className="protection-preset">
             <legend>Protection</legend>
             <div className="seg fp-seg" role="radiogroup" aria-label="Protection preset">
@@ -223,41 +219,29 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
               <button type="button" onClick={() => { protectionTouched.current = true; setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), seedEpoch: (Number(advanced.experimental?.seedEpoch) || 0) + 1 } }); }}
                 title="Gives this profile a different, equally stable fingerprint from its next launch. Sites that saw the old one will see a different browser.">Generate a new fingerprint</button>
             </div>}
-            <p className="muted hint" role="status">{PRESET_TEXT[presetOf(advanced.experimental, features)]}{features && PROTECTION_FLAGS.some(f2 => !features[f2.feature]) && ' Some protections are not included in the installed browser build and are left off.'}</p>
           </fieldset>}
           {f.browserEngine !== 'firefox' && advanced.runtime === 'azwah-native' && <>
             <label className="check toggle"><input type="checkbox" role="switch" aria-label="Canvas protection"
               disabled={features ? !features.canvas : false}
               checked={advanced.experimental?.canvasReadback === 'prototype'}
               onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), canvasReadback: e.target.checked ? 'prototype' : 'off', webglReadback: 'off' } })} /> Canvas protection (experimental)</label>
-            <p className="muted hint">Canvas and WebGL readbacks get slightly changed pixels (the same within one site for this browser session, different between sites, profiles and launches), and element sizes (ClientRects) are scaled by a tiny per-launch amount. What you see on screen is not changed.</p>
             <label className="check toggle"><input type="checkbox" role="switch" aria-label="Hardware and graphics identity"
               disabled={features ? !features.identity : false}
               checked={advanced.experimental?.hardwareIdentity === 'prototype'}
               onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), hardwareIdentity: e.target.checked ? 'prototype' : 'off', webglReadback: 'off' } })} /> Hardware and graphics identity (experimental)</label>
-            <p className="muted hint">This profile reports its own CPU core count, device memory, graphics card name, screen size, installed fonts and Windows version in client hints, with the Google Chrome brand list (a realistic Windows desktop, the same on every launch). The real graphics card still draws the pages, so advanced sites can compare drawing results with the reported name. Needs an AZWAH Chromium build with this feature.</p>
             <label className="check toggle"><input type="checkbox" role="switch" aria-label="Audio protection"
               disabled={features ? !features.audioScreen : false}
               checked={advanced.experimental?.audioReadback === 'prototype'}
               onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), audioReadback: e.target.checked ? 'prototype' : 'off', webglReadback: 'off' } })} /> Audio protection (experimental)</label>
-            <p className="muted hint">Sites that read back generated audio get a tiny per-session change (inaudible), so the audio fingerprint differs between profiles and launches.</p>
             <label className="check toggle"><input type="checkbox" role="switch" aria-label="Memory Saver"
               checked={(advanced.experimental?.memorySaver ?? (isNewProfile ? 'on' : 'off')) === 'on'}
               onChange={e => setAdvanced({ ...advanced, experimental: { ...(advanced.experimental || {}), memorySaver: e.target.checked ? 'on' : 'off' } })} /> Memory Saver</label>
-            <p className="muted hint">Tabs left in the background for a while are unloaded to free memory, and reload when you click them. Helps when several profiles are open on a laptop. Takes effect the next time the profile starts.</p>
           </>}
-          {f.browserEngine !== 'firefox' && (advanced.runtime || 'compatibility') === 'compatibility' && <p className="muted hint">
-            A new profile saved with Default uses AZWAH Chromium when this installation includes it (Chrome Stable for automation profiles or when it is missing). An existing profile with Default keeps Chrome Stable.
-          </p>}
-          {f.browserEngine !== 'firefox' && advanced.runtime === 'privacy' && <p className="muted hint">
-            The experimental engine has its own browser storage. Switching runtimes keeps existing browser data in its original storage.
-          </p>}
           {f.browserEngine === 'firefox' && <div className="notice warn" role="note">
             <strong>Firefox limits:</strong> CookieRobot, Chromium extensions, and ChromeDriver do not apply. Use geckodriver when automation is enabled. This is stock Firefox, not a patched build.
           </div>}
           {configWarnings.length > 0 && <ul className="muted">{configWarnings.map(w => <li key={w.code}>{w.message}</li>)}</ul>}
           <label className="check toggle"><input type="checkbox" role="switch" checked={!!f.automationEnabled} onChange={e => set('automationEnabled', e.target.checked)} /> Enable automation (CDP or geckodriver)</label>
-          <p className="muted hint">When on, launch opens a local debugging port. Any program on this computer can then control the browser.{initial.running ? ' Applies on the next launch.' : ''}</p>
           {advanced.preferences?.restoreTabs !== true && <div className="notice">
             <strong>Tab restore is off.</strong> Turn it on under Extra → Startup to reopen http(s) tabs after a graceful stop.
             {initial.id && initial.tabRestore?.savedCount > 0 && <span> {initial.tabRestore.savedCount} saved tab{initial.tabRestore.savedCount === 1 ? '' : 's'} are waiting.</span>}
@@ -288,7 +272,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
             {test?.location && <span className="muted">Approximate location: {[test.location.city, test.location.region, test.location.country, test.location.timezone].filter(Boolean).join(' · ')} · {test.location.latitude}, {test.location.longitude}</span>}
             {test?.locationError && <span className="muted">{test.locationError}</span>}
           </div>}
-          {test && !test.busy && <p className="muted hint">Test Proxy sends one request with this same proxy configuration and reports the observed egress address, latency, and status when the service returns them. A successful transport check is not a statement about every browser API, and it is not an anonymity claim.</p>}
           {f.proxyMode !== 'none' && (f.browserEngine || 'chromium') !== 'firefox' && <ProxyLaunchFields settings={advanced} onChange={setAdvanced} isNew={!initial.id} />}
           {initial.running && f.proxyMode !== 'none' && <p className="notice">This profile is running. The open browser keeps its current route until you stop it and launch again.</p>}
         </div>}
@@ -299,14 +282,12 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
           <label>Custom IANA timezone<input value={regional.timezoneId} onChange={e => setRegional('timezoneId', e.target.value)} placeholder="Host default (e.g. Asia/Karachi)" /></label>
           {f.browserEngine === 'firefox' && <label>Firefox session mode<select value={regional.firefoxSessionMode || 'marionette'} onChange={e => setRegional('firefoxSessionMode', e.target.value)}><option value="marionette">Marionette / geckodriver (Windows host timezone)</option><option value="bidi">Managed BiDi timezone (independent geckodriver unavailable)</option></select></label>}
           <label>Preferred languages, in order<input value={languageText} onChange={e => setLanguageText(e.target.value)} placeholder="e.g. en-US, ur-PK" /></label>
-          <p className="muted hint">Empty fields keep the host values. The first preferred language must match an explicit locale. These values do not change the proxy address.</p>
           <CategoryNotes category="timezone" />
           <CategoryNotes category="languages" />
           <h3 className="h3">WebRTC</h3>
           <div className="notice warn">These are the browser’s real IP-handling choices. Browser default adds no policy flag. A restrictive policy does not turn WebRTC off, spoof an address, or promise that media follows the proxy.</div>
           <ModeSegment category="webrtc" label="WebRTC IP handling" value={policy.mode} onChange={mode => setF({ ...f, webrtcSettings: { mode } })}
             options={WEBRTC_CHOICES.map(([mode, label]) => ({ id: mode, label }))} />
-          {(f.browserEngine || 'chromium') === 'firefox' && <p className="muted hint">On Firefox the same mode is written to stock Gecko ICE prefs in user.js.</p>}
           <h3 className="h3">Device identity</h3>
           <DeviceIdentityFields settings={advanced} onChange={setAdvanced} derivedMac={initial.macLabelMode === 'derived' ? initial.macLabel : null} device={initial.device || null} />
           <h3 className="h3">Navigator identity</h3>
@@ -348,7 +329,6 @@ export function ProfileDialog({ initial, folders = [], onSave, onClose }) {
           {initial.id ? <CookieManager profileId={initial.id} browserEngine={f.browserEngine || 'chromium'} /> : <p className="muted">Save the profile before importing or exporting cookies.</p>}
           <h3 className="h3">Hardware</h3>
           <HardwarePanel profileId={initial.id} />
-          <p className="muted hint">Bookmarks are whatever the browser saved in this profile. There is no separate bookmark editor. Encrypted portable backup is on the profile row. Cookie-Editor setup is on the Extensions page.</p>
         </div>}
       </div>
       <ProfileOverview form={f} languageText={languageText} warnings={configWarnings} />

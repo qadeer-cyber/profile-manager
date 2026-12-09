@@ -174,7 +174,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
       <label className="check"><input type="checkbox" checked={s.defaultHeadless} onChange={e => setS({ ...s, defaultHeadless: e.target.checked })} /> Launch profiles without a visible window (headless)</label>
       <label>Custom Chromium executable (leave empty to use the bundled/downloaded Chromium)<input value={s.executablePath} onChange={e => setS({ ...s, executablePath: e.target.value })} placeholder="C:\\Path\\to\\chrome.exe" /></label>
       <label>Custom Firefox executable (stock Mozilla Firefox — separate gecko profile tree)<input value={s.firefoxExecutablePath || ''} onChange={e => setS({ ...s, firefoxExecutablePath: e.target.value })} placeholder="Leave empty to use the bundled runtime" /></label>
-      <p className="muted">Firefox is MPL 2.0; see FIREFOX-REDISTRIBUTION.txt beside the runtime. {runtime?.path ? <>Resolved executable: <code>{runtime.path}</code>.</> : 'No Firefox executable is resolved.'}</p>
+      <p className="muted">{runtime?.path ? <>Resolved executable: <code>{runtime.path}</code></> : 'No Firefox executable is resolved.'}</p>
       <label>Start page when a profile launches<input value={s.startUrl} onChange={e => setS({ ...s, startUrl: e.target.value })} placeholder="https://…" /></label>
       <label>Max running profiles at once (1–8)<input type="number" min={1} max={8} value={s.maxRunningProfiles ?? 4} onChange={e => setS({ ...s, maxRunningProfiles: Number(e.target.value) })} /></label>
       <label>Minimum free host memory guard (GiB, 0–4)<input type="number" min={0} max={4} value={s.minFreeMemoryGiB ?? 1} onChange={e => setS({ ...s, minFreeMemoryGiB: Number(e.target.value) })} /></label>
@@ -190,7 +190,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <AutomationCliPanel />
     <AdbDevicesPanel toast={toast} />
     <section className="panel"><h2>Automation API</h2>
-      {token ? <><p className="muted">Use this token with <code>/api/v1</code> (header <code>Authorization: Bearer …</code>). Base URL changes each launch in the desktop app; see Diagnostics.</p>
+      {token ? <>
         <div className="row"><input readOnly className="mono-input" value={show ? token : '•'.repeat(24)} /><button onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button><button onClick={() => { navigator.clipboard.writeText(token); toast('Token copied', 'success'); }}>Copy</button></div></>
         : <p className="muted">In web mode the token is in <code>data/api-token</code> or <code>PM_API_TOKEN</code>.</p>}
     </section>
@@ -199,7 +199,7 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <section className="panel" id="data"><h2>Data and security</h2>
       <p>Data folder: <code>{diag?.dataDir || 'Unavailable'}</code></p>
       {window.pm?.openDataDir && <button onClick={() => window.pm.openDataDir()}>Open data folder</button>}
-      <p className="muted">Proxy passwords: {diag?.encryption?.backend || 'checking'}{diag?.encryption?.warning && <span className="err-text"> — {diag.encryption.warning}</span>}. Passwords are not shown in the profile overview, import lines, or this page.</p>
+      <p className="muted">Proxy passwords: {diag?.encryption?.backend || 'checking'}{diag?.encryption?.warning && <span className="err-text"> — {diag.encryption.warning}</span>}</p>
     </section>
     <section className="panel" id="diagnostics"><h2>Diagnostics and updates</h2>
       <p className="muted">Version {diag?.version || 'see Diagnostics'}.</p>
@@ -317,7 +317,6 @@ function AutomationDriversPanel({ toast, settings, onSettingsChange }) {
     setBusy(false);
   };
   return <section className="panel"><h2>WebDriver helpers (optional cache)</h2>
-    <p className="muted">Geckodriver is Mozilla MPL-2.0.</p>
     <label className="check"><input type="checkbox" checked={!!settings.automationDriversOptIn} onChange={e => onSettingsChange({ ...settings, automationDriversOptIn: e.target.checked })} /> I want to download automation drivers into my Azwah Multi Browser data folder (explicit opt-in)</label>
     {report && <ul className="muted">
       <li>ChromeDriver: {report.chromedriver.installed ? <>installed <code>{report.chromedriver.path}</code></> : 'not cached'}</li>
@@ -411,7 +410,7 @@ function BackupPanel({ toast }) {
         <label className="check"><input type="checkbox" checked={selectedRestoreIds.includes(p.id)} onChange={e => setSelectedRestoreIds(ids => e.target.checked ? [...ids, p.id] : ids.filter(x => x !== p.id))} />
           <strong>{p.name}</strong> <span className="mono-sm">{p.id?.slice(0, 8)}…</span> · {p.fileCount ?? 0} files</label>
       </li>)}</ul>
-      <p className="muted">With none checked, restore imports the whole archive. Check one or more rows for selective restore (collision policy still applies). Not Multilogin’s cloud format.</p></div>}
+      </div>}
     {listing && !listing.profiles?.length && <p className="muted">{listing.encrypted ? 'Encrypted backup — enter passphrase and inspect again to preview profiles.' : 'No profiles listed in manifest.'}</p>}
     {result && <p className="muted">Added {result.added.length}, replaced {result.replaced.length}, renamed {result.renamed.length}{result.proxyDetached.length ? `, proxy detached on ${result.proxyDetached.length}` : ''}.</p>}
   </section>;

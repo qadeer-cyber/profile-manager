@@ -52,7 +52,6 @@ export function HardwarePanel({ profileId, allowExport = false }) {
     {report.consistency?.interpretation && <div className="notice"><strong>{report.consistency.interpretation.headline}</strong> {report.consistency.interpretation.detail}</div>}
     {report.consistency?.byCategory && <section className="fp-verify" aria-label="Verification by category">
       <h4 className="h3">Verification by category</h4>
-      <p className="muted hint">Pass needs a live browser observation that matched the saved setting. Partial means some checks could not be observed. Real-only categories have no setting; their values are this computer's.</p>
       {report.consistency.byCategory.map(row => <Fact key={row.id} label={row.label} availability={row.status}>
         {row.findings.length ? row.findings.map(item => item.summary).join(' ') : 'No observation for this category yet.'}
       </Fact>)}

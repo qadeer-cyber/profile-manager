@@ -123,7 +123,7 @@ function RolesDialog({ member, workspaces, onClose, onDone, toast }) {
 
 function TokenReveal({ name, token, onClose, toast }) {
   return <Dialog title="Device access token" onClose={onClose} footer={<button className="primary" onClick={onClose}>I’ve saved it</button>}>
-    <p className="muted small">Give this token to <strong>{name}</strong> through a secure channel. It is shown only once — AZWAH stores only a hash and can’t show it again. If it’s lost, rotate the token.</p>
+    <p className="muted small">Shown once — save it now.</p>
     <div className="token-reveal">
       <code>{token}</code>
       <button onClick={async () => { try { await navigator.clipboard.writeText(token); toast('Token copied', 'success'); } catch { toast('Copy failed — select the text manually', 'error'); } }}>Copy</button>

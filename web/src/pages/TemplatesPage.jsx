@@ -19,7 +19,7 @@ export function TemplatesPage({ reloadMeta, profileCount = 0 }) {
   useEffect(() => { load(); }, [load]);
   return <>
     <header className="page-head">
-      <div><h1>Templates</h1><div className="muted">Reusable profile presets (engine, proxy, fingerprint settings). Extensions are not copied.</div></div>
+      <div><h1>Templates</h1></div>
       <button className="primary" onClick={() => setCreateOpen(true)}>Create from profile</button>
     </header>
     <div className="table-wrap"><table className="grid"><thead><tr><th>Name</th><th>Updated</th><th></th></tr></thead><tbody>

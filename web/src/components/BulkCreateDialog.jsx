@@ -68,7 +68,6 @@ export function BulkCreateDialog({ folders = [], onClose, onDone }) {
         <label>Proxies, one per line
           <textarea className="bulk-lines" rows={6} spellCheck={false} autoFocus value={text} onChange={e => setText(e.target.value)}
             placeholder={'203.0.113.10:8000:user:password\nsocks5://user:password@203.0.113.11:1080\n203.0.113.12:8000'} aria-describedby="bulk-lines-hint" /></label>
-        <p id="bulk-lines-hint" className="muted small">Passwords are saved encrypted and are never shown again.</p>
         <label>Type for lines without a scheme<select value={defaultType} onChange={e => setDefaultType(e.target.value)}>
           <option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option></select></label>
       </div>
