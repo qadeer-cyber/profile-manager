@@ -32,7 +32,6 @@ function MacAddressField({ settings, onChange, derivedMac }) {
         onChange={e => onChange({ ...settings, macLabelMode: 'manual', macLabel: e.target.value })} />
       {mode === 'random' && <button type="button" onClick={() => onChange({ ...settings, macLabelMode: 'random', macLabel: randomMacLabel() })}>Regenerate</button>}
     </div>
-    <span className="muted hint">Saved with this profile; each profile’s MAC is unique. It is a label for your records: websites cannot read a MAC address, it is not sent to Chrome, and AZWAH does not change your network adapter.</span>
   </div>;
 }
 
@@ -80,7 +79,7 @@ export function DeviceIdentityFields({ settings, onChange, derivedMac = null, de
       <ul className="muted small">{blocked.map(p => <li key={p.id}><strong>{p.label}</strong>: {p.reason}</li>)}</ul>
     </details>}
     <label>Device name (optional)<input aria-label="Device name" maxLength={60} value={settings.deviceName || ''} onChange={e => onChange({ ...settings, deviceName: e.target.value })} placeholder="For example: Ali’s Dell laptop" />
-      <span className="muted hint">Your own name for the device this profile stands for. It is shown next to the MAC address so you can tell profiles apart.{device ? ` This profile currently reports as: ${device.reportsAs}.` : ''}</span></label>
+      {device && <span className="muted hint">Reports as: {device.reportsAs}.</span>}</label>
     <MacAddressField settings={settings} onChange={onChange} derivedMac={derivedMac} />
   </div>;
 }
@@ -102,7 +101,6 @@ export function IdentityFields({ settings, onChange }) {
       <UnavailableOptions category="userAgent" />
     </select></label>
     {identity?.presets?.[mode] && <p className="mono muted">{identity.presets[mode]}</p>}
-    <p className="muted hint">A free-form user agent is rejected. A string that names a different Chromium version would disagree with client hints.</p>
     <CategoryNotes category="userAgent" />
     <FixedCategory category="navigatorHardware" note="hardwareConcurrency, deviceMemory and platform are always this computer's values. Verification shows what the page observed." />
   </div>;
@@ -128,7 +126,6 @@ export function LocationFields({ settings, onChange }) {
       <label>Longitude<input inputMode="decimal" disabled={!allow} value={geo.longitude ?? ''} onChange={e => set({ longitude: e.target.value })} placeholder="Optional" /></label>
       <label>Accuracy (meters)<input inputMode="decimal" disabled={!allow} value={geo.accuracy ?? ''} onChange={e => set({ accuracy: e.target.value })} placeholder="Optional" /></label>
     </div>
-    {!allow && <p className="muted hint">Coordinates are stored only when geolocation is Allow.</p>}
   </div>;
 }
 
@@ -172,7 +169,6 @@ export function WindowFields({ settings, onChange, profileId }) {
       <label>Window X<input inputMode="numeric" disabled={!!screen.startMaximized} value={screen.windowX ?? ''} onChange={e => set({ windowX: e.target.value })} placeholder="Default" /></label>
       <label>Window Y<input inputMode="numeric" disabled={!!screen.startMaximized} value={screen.windowY ?? ''} onChange={e => set({ windowY: e.target.value })} placeholder="Default" /></label>
     </div>
-    <p className="muted hint">Invalid sizes, a viewport larger than the screen, an unknown scale, or a window position together with maximized are rejected and not saved.</p>
     {profileId && savedWindow?.rememberLastWindow && savedWindow.saved && <p className="muted">Saved bounds for next launch: {savedWindow.saved.width}×{savedWindow.saved.height}{savedWindow.saved.maximized ? ' (maximized)' : ''}{savedWindow.saved.savedAt ? ` · ${new Date(savedWindow.saved.savedAt).toLocaleString()}` : ''}</p>}
     {profileId && savedWindow?.rememberLastWindow && !savedWindow.saved && <p className="muted">Remember last window is on; bounds will be saved on the next graceful stop.</p>}
     {winError && <p className="err-text">{winError}</p>}
@@ -201,20 +197,16 @@ export function PreferenceFields({ settings, onChange, section }) {
     {section !== 'extra' && <>
     <div className="notice">Startup options apply on the next manual launch (native Chromium or Firefox). They do not affect CookieRobot jobs, which use automation CDP with their own URL list.</div>
     <label>Startup URLs<textarea rows="4" value={urls} onChange={e => { setUrls(e.target.value); onChange({ ...settings, preferences: { ...prefs, startupUrls: e.target.value.split(/\s+/).map(s => s.trim()).filter(Boolean) } }); }} placeholder="https://example.com" /></label>
-    <p className="muted hint">One http or https URL per line, at most 8. An explicit launch URL replaces them for that launch. Credentials in a URL are rejected.</p>
     <label>Chrome session on start<select value={prefs.sessionStartup || 'restore'} onChange={e => onChange({ ...settings, preferences: { ...prefs, sessionStartup: e.target.value } })}>
       <option value="restore">Restore previous session</option><option value="fresh">Start fresh</option>
     </select></label>
     <label className="check"><input type="checkbox" checked={prefs.restoreTabs === true} onChange={e => onChange({ ...settings, preferences: { ...prefs, restoreTabs: e.target.checked } })} /> Restore previous tabs in other runtimes</label>
-    <p className="muted hint">Off unless you turn it on for this profile. A graceful stop or last-window close saves that profile’s http(s) tabs and opens them on the next launch. An explicit launch address or the startup URLs above are used instead for that launch, so the old tabs are not opened beside them. Diagnostic tabs, browser-internal pages, loopback addresses, and addresses that contain a password are not saved. A crash does not rewrite the list.</p>
     </>}
     {section !== 'startup' && <>
     <label className="check"><input type="checkbox" checked={prefs.rememberLastWindow === true} onChange={e => onChange({ ...settings, preferences: { ...prefs, rememberLastWindow: e.target.checked } })} /> Remember last window size/position</label>
-    <p className="muted hint">When enabled, a graceful stop saves window bounds to a local file (`.pm-window.json`) and reapplies them on the next launch where the browser supports it (Chromium flags / Firefox -width/-height).</p>
     {PERMISSIONS.map(([key, label]) => <label key={key}>{label}<select value={prefs.permissions[key]} onChange={e => setPerm(key, e.target.value)}>
       {STATES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
     </select></label>)}
-    <p className="muted hint">Notifications, camera, microphone, and MIDI are applied with Chromium's permission API when a page opens. Clipboard is stored in the profile preferences; Chromium does not expose a matching live permission call, so it is not described as enforced in the page.</p>
     </>}
   </div>;
 }

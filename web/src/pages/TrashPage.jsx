@@ -14,7 +14,6 @@ export function TrashPage() {
   useEffect(() => { load(); }, [load]);
   return <>
     <header className="page-head"><h1>Trash</h1><button onClick={load}>Refresh</button></header>
-    <section className="panel"><p className="muted">Deleted profiles stay here until you restore them or permanently remove them. Permanent delete requires typing the profile name.</p></section>
     <div className="table-wrap"><table className="grid"><thead><tr><th>Name</th><th>Deleted</th><th></th></tr></thead><tbody>
       {items.map(p => <tr key={p.id}><td>{p.name}{p.purgeError && <div className="notice warn">Delete did not finish (a file may still be in use). Retry the delete; any browser still using this profile is closed first.</div>}</td><td className="muted">{p.deletedAt ? new Date(p.deletedAt).toLocaleString() : ''}</td>
         <td className="actions"><button disabled={!!p.purgeError} title={p.purgeError ? 'Restore a backup to recover this profile' : undefined} onClick={async () => { try { await api(`/api/trash/${p.id}/restore`, { method: 'POST' }); toast('Restored', 'success'); load(); } catch (e) { toast(e.message, 'error'); } }}>Restore</button>

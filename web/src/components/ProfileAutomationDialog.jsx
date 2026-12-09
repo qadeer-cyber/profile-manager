@@ -95,10 +95,7 @@ export function ProfileAutomationDialog({ profile, onClose }) {
         </tr>)}</tbody>
       </table>}
     </section>}
-    {ff && <p className="muted">Managed Playwright sessions are available for Chromium. Firefox uses its separate geckodriver controls.</p>}
-    {profile.automationEnabled && !profile.running && <p className="muted">Launch the profile with automation to expose a local CDP endpoint.</p>}
     {!ff && profile.cdp && <>
-      <p className="muted">Playwright and Puppeteer attach to the HTTP CDP URL below. Only processes on this computer can reach it.</p>
       <label>CDP HTTP endpoint<input className="mono-sm" readOnly value={profile.cdp.httpEndpoint || ''} onFocus={e => e.target.select()} /></label>
       <div className="row"><button type="button" disabled={!profile.cdp.httpEndpoint} onClick={() => copy(profile.cdp.httpEndpoint)}>Copy HTTP</button>
         <button type="button" disabled={!profile.cdp.wsEndpoint} onClick={() => copy(profile.cdp.wsEndpoint)}>Copy WebSocket</button></div>

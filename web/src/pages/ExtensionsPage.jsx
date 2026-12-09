@@ -44,7 +44,6 @@ export function ExtensionsPage() {
     </tbody></table></div>
     {dialog?.kind === 'import' && <ImportDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />}
     <section className="panel"><h2>Firefox / Gecko library</h2>
-      <p className="muted small">{gecko.report?.signingPolicy || 'Mozilla signed extensions only; no signing bypass.'}</p>
       <div className="table-wrap"><table className="grid"><thead><tr><th>Name</th><th>Gecko ID</th><th>Version</th><th>Profiles</th><th></th></tr></thead><tbody>
         {gecko.items.map(ext => <tr key={ext.id}><td className="name">{ext.name}</td><td className="mono-sm">{ext.geckoExtensionId || '—'}</td><td>{ext.version}</td><td>{ext.assignedProfiles || 0}</td><td><button onClick={() => setDialog({ kind: 'manageGecko', data: ext })}>Manage in profile</button></td></tr>)}
         {geckoLoaded && !gecko.items.length && <tr><td colSpan="4" className="empty"><EmptyState {...emptyState('gecko')} onAction={() => setDialog({ kind: 'importGecko' })} /></td></tr>}
@@ -79,7 +78,7 @@ function ImportGeckoDialog({ onClose, onDone }) {
     setBusy(false);
   };
   return <Dialog title="Import Firefox extension" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Import</button></>}>
-    <p className="muted">Import an unpacked development folder or a <code>.xpi</code> into the local library. Import checks archive safety, not Mozilla signatures. Firefox verifies signing and compatibility during installation.</p><p className="notice warn">Use Manage in profile to permanently install a signed XPI into a running Firefox profile with automation enabled. Firefox performs cryptographic signature, certificate trust and compatibility checks. Enable/disable remains available in about:addons. Unpacked development folders are library inventory only.</p>
+    <p className="notice warn">Use Manage in profile to permanently install a signed XPI into a running Firefox profile with automation enabled. Firefox performs cryptographic signature, certificate trust and compatibility checks. Enable/disable remains available in about:addons. Unpacked development folders are library inventory only.</p>
     <label>Extension path<input autoFocus value={source} onChange={e => setSource(e.target.value)} placeholder="Absolute path to folder or .xpi" /></label>
   </Dialog>;
 }
@@ -98,7 +97,6 @@ function ImportDialog({ onClose, onDone }) {
     setBusy(false);
   };
   return <Dialog title="Import unpacked extension" onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={submit}>Import</button></>}>
-    <p className="muted">Point at a folder on this computer that contains manifest.json. The folder is copied into the app's data directory. Remote packages and symlinks are rejected. Manifest version 2 or 3 is required.</p>
     <label>Extension folder<input autoFocus value={source} onChange={e => setSource(e.target.value)} placeholder="Absolute path to the unpacked extension" onKeyDown={e => e.key === 'Enter' && submit()} /></label>
   </Dialog>;
 }
@@ -168,7 +166,6 @@ function ManageGeckoDialog({ extension, onClose }) {
     <label>Firefox profile<select aria-label="Firefox profile" value={selected} onChange={e => { setSelected(e.target.value); setConfirmed(false); setStopConfirmed(false); inspect(e.target.value).catch(e => setStatus(e.message)); }}><option value="">Choose profile</option>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}{p.running ? ' (running)' : ' (stopped)'}</option>)}</select></label>
     <label className="check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I confirm this change to the selected profile.</label>
     <label className="check"><input type="checkbox" checked={stopConfirmed} onChange={e => setStopConfirmed(e.target.checked)} />I authorize stopping this profile to verify removal.</label>
-    <p className="muted">Removal closes the profile after the uninstall command so Firefox can flush its add-on database. Reopen it when verification completes.</p>
     {addons.filter(a => a.id === extension.geckoExtensionId).map(a => <p key={a.id}>Recorded version {a.version}; {a.signatureVerified ? 'Firefox signature accepted' : 'signature unverified'}; {a.active ? 'active' : 'inactive'}. Enable/disable in about:addons.</p>)}
     {status && <p role="status">{status}</p>}
   </Dialog>;

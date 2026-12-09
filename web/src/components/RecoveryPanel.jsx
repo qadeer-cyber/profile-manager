@@ -14,7 +14,7 @@ export function RecoveryPanel() {
     catch (e) { setError(e.message); setChoice(null); }
     finally { setBusy(false); }
   };
-  return <section className="panel"><h2>Data recovery</h2><p className="muted">Interrupted restores retain copies for verification. Interrupted purges never retry deletion at startup. Recovering purge data may recover only the files that remain.</p><button disabled={busy} onClick={load}>Refresh recovery status</button>
+  return <section className="panel"><h2>Data recovery</h2><button disabled={busy} onClick={load}>Refresh recovery status</button>
     {outcome && <p role="status">{outcome}</p>}
     {error && <p role="alert" className="err-text">{error}</p>}
     {transfers.map(file => <div className="panel nested" key={file.id}><strong>Backup transfer · {file.state}</strong><p className="mono-sm">{file.id}</p>{file.cleanupAllowed ? <button disabled={busy} onClick={() => setChoice({ id: file.id, transfer: true, message: 'Delete this interrupted transfer’s private temporary copies. Live profile data is unchanged.' })}>Clean interrupted transfer</button> : <p className="muted">{file.state === 'active' ? 'Transfer is running; cleanup is disabled.' : 'Ownership needs manual review; files are retained.'}</p>}</div>)}

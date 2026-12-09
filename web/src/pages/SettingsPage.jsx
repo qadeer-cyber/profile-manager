@@ -2,21 +2,25 @@ import React, { useEffect, useState, useCallback, useRef, createContext, useCont
 import { api } from '../api.js';
 import { useToast } from '../components/Toasts.jsx';
 import { useTheme } from '../hooks/useTheme.js';
+import { etaText, mib, parseNotes, speedText } from '../lib/update-format.js';
 
 function UpdatesSettings({ request }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [installMsg, setInstallMsg] = useState('');
+  const [rollback, setRollback] = useState(null);
+  const [showFull, setShowFull] = useState(false);
   const panel = useRef(null);
   useEffect(() => { if (request) panel.current?.scrollIntoView({ block: 'start' }); }, [request]);
   useEffect(() => {
     const refresh = () => window.pm?.updateStatus?.().then(setState).catch(() => {});
     refresh();
+    window.pm?.rollbackInfo?.().then(setRollback).catch(() => {});
     const timer = setInterval(refresh, 1000);
     return () => clearInterval(timer);
   }, []);
   if (!state) return <section ref={panel} className="panel" id="updates">
-    <h2>Updates</h2><p className="muted">Release checks are available in the installed AZWAH Windows application.</p>
+    <h2>Updates</h2>
   </section>;
   const latest = state.latest;
   const transfer = state.transfer;
@@ -27,6 +31,7 @@ function UpdatesSettings({ request }) {
     finally { setBusy(false); }
   }
   const ready = transfer?.status === 'verified' && transfer.version === latest?.version;
+  const downloading = transfer?.status === 'downloading';
   async function install() {
     setInstallMsg('');
     try {
@@ -34,34 +39,80 @@ function UpdatesSettings({ request }) {
       if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.');
     } catch { setInstallMsg('The update could not be started. Use “Show installer” to run it yourself.'); }
   }
+  async function goBack() {
+    setInstallMsg('');
+    try {
+      const r = await window.pm.rollbackUpdate();
+      if (r && r.started === false && r.reason !== 'cancelled') setInstallMsg('Going back is not possible right now.');
+    } catch { setInstallMsg('Going back is not possible right now.'); }
+  }
+  const notes = latest ? parseNotes(latest.notes) : null;
+  const percent = downloading && transfer.size ? Math.floor(transfer.received * 100 / transfer.size) : 0;
   return <section ref={panel} className="panel update-panel" id="updates">
     <h2>Updates</h2>
     <p>Version {state.version} · {state.channel === 'beta' ? 'Beta' : 'Stable'} channel · <span aria-live="polite">{status[state.status]}</span></p>
     {state.checkedAt && <p className="muted">Checked {new Date(state.checkedAt).toLocaleString()}</p>}
     {state.status === 'available' && <div>
-      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {(latest.size / 1048576).toFixed(1)} MiB</span></h3>
-      {latest.notes && <p className="update-notes">{latest.notes}</p>}
+      <h3>Version {latest.version} <span className="muted">· {new Date(latest.publishedAt).toLocaleDateString()} · {mib(latest.size)}</span></h3>
+      {notes.summary.length > 0 && <div className="update-whatsnew">
+        <h4>{notes.urdu ? 'Kya naya hai' : 'What’s new'}</h4>
+        <ul>{notes.summary.map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </div>}
+      {latest.notes && <button className="link-button" onClick={() => setShowFull(v => !v)}>{showFull ? 'Hide full notes' : 'Full release notes'}</button>}
+      {showFull && <p className="update-notes">{latest.notes}</p>}
       {ready
         ? <div className="row">
             <button className="primary" onClick={() => void install()}>Install and restart</button>
             <button onClick={() => void window.pm.revealUpdate().catch(() => {})}>Show installer</button>
           </div>
         : <div className="row">
-            <button className="primary" disabled={transfer?.status === 'downloading'} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>Download update</button>
+            <button className="primary" disabled={downloading} onClick={() => void window.pm.downloadUpdate().catch(() => {})}>{transfer?.status === 'failed' || transfer?.status === 'cancelled' ? 'Resume download' : 'Download update'}</button>
             <button onClick={() => void window.pm.openUpdateRelease().catch(() => {})}>Release page</button>
           </div>}
     </div>}
-    {transfer?.status === 'downloading' && <div>
-      <label>Downloading <progress value={transfer.received} max={transfer.size} /></label>
-      <p className="muted">{(transfer.received / 1048576).toFixed(1)} of {(transfer.size / 1048576).toFixed(1)} MiB</p>
-      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Cancel</button>
+    {downloading && <div className="update-progress">
+      <label>Downloading {percent}% <progress value={transfer.received} max={transfer.size} /></label>
+      <p className="muted" aria-live="polite">
+        {mib(transfer.received)} of {mib(transfer.size)}
+        {transfer.speed ? ` · ${speedText(transfer.speed)}` : ''}
+        {transfer.etaSeconds ? ` · ${etaText(transfer.etaSeconds)}` : ''}
+        {transfer.retry ? ` · Connection dropped, retrying (attempt ${transfer.retry})…` : ''}
+      </p>
+      <button onClick={() => void window.pm.cancelUpdate().catch(() => {})}>Pause</button>
     </div>}
-    {transfer?.status === 'cancelled' && <p>Download cancelled.</p>}
-    {transfer?.status === 'failed' && <p>Download failed or did not match the release checksum. Try again.</p>}
-    {ready && <p className="muted update-checksum">Checksum verified · SHA-256 {transfer.sha256}</p>}
+    {transfer?.status === 'cancelled' && <p>Download paused. “Resume download” continues from {mib(transfer.received)}.</p>}
+    {transfer?.status === 'failed' && <p>Download stopped (no internet or checksum mismatch). “Resume download” continues where it stopped.</p>}
+    {ready && <p className="muted update-checksum">Ready to install · checksum verified · SHA-256 {transfer.sha256}</p>}
     {installMsg && <p role="alert">{installMsg}</p>}
-    <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+    <div className="row">
+      <button disabled={busy || state.status === 'checking'} onClick={() => void check().catch(() => {})}>Check for updates</button>
+      <label className="check"><input type="checkbox" checked={state.autoDownload !== false}
+        onChange={e => void window.pm.setAutoUpdate?.(e.target.checked).catch(() => {})} /> Download new versions automatically in the background</label>
+    </div>
+    {rollback?.version && <div className="update-rollback">
+      <h4>Previous version</h4>
+      {rollback.available
+        ? <><p className="muted">If something is wrong in this version, you can go back to {rollback.version}. Profiles and data are kept.</p>
+            <button onClick={() => void goBack()}>Go back to {rollback.version}</button></>
+        : <p className="muted">{rollback.reason === 'database-changed'
+            ? `Going back to ${rollback.version} is not possible: this version updated the database, and ${rollback.version} cannot read it.`
+            : `Going back to ${rollback.version} is not possible: its installer is no longer in the update cache.`}</p>}
+    </div>}
   </section>;
+}
+
+function ZoomSetting() {
+  const [zoom, setZoom] = useState(null);
+  useEffect(() => { window.pm?.getZoom?.().then(setZoom).catch(() => setZoom(1)); }, []);
+  if (zoom == null || !window.pm?.setZoom) return null;
+  const apply = async value => { const z = await window.pm.setZoom(value); setZoom(z); };
+  const pct = Math.round(zoom * 100);
+  return <div className="zoom-setting">
+    <label>Interface zoom</label>
+    <div className="seg" role="group" aria-label="Interface zoom">
+      {[80, 90, 100, 110, 125].map(p => <button key={p} type="button" className={pct === p ? 'sel' : ''} onClick={() => void apply(p / 100)}>{p}%</button>)}
+    </div>
+  </div>;
 }
 
 function GeoIpSettings() {
@@ -114,17 +165,16 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <header className="page-head"><h1>Settings</h1><button className="primary" onClick={save}>Save changes</button></header>
     <section className="panel" id="edition"><h2>Edition</h2>
       <p>{edition?.edition === 'owner-personal' ? 'Owner / Personal. Implemented local features are enabled. Employee activation is not used.' : edition?.active ? `Office is activated${edition.label ? ' — ' + edition.label : ''}.` : edition?.enforced ? 'Office requires a device-bound license from your administrator. Open Edition in the sidebar to enter it.' : edition ? 'This process is not packaged as Owner and Office activation is not enforced.' : 'Edition status is unavailable.'}</p>
-      <p className="muted">There is no subscription, payment, or profile limit in this build. {edition?.deviceCode ? <>Device code is on the Edition page and is not repeated here.</> : null}</p>
     </section>
     <section className="panel" id="appearance"><h2>Appearance</h2>
       <div className="seg" role="radiogroup" aria-label="Interface theme">{[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={theme === value} className={theme === value ? 'sel' : ''} onClick={() => setTheme(value)}>{label}</button>)}</div>
-      <p className="muted">The choice is saved in this browser profile as light, dark, or match the system. Interface language is English only; no other localization pack is shipped. There is no saved default workspace — each profile chooses one in the editor.</p>
+      <ZoomSetting />
     </section>
     <section className="panel" id="launch"><h2>Browser</h2>
       <label className="check"><input type="checkbox" checked={s.defaultHeadless} onChange={e => setS({ ...s, defaultHeadless: e.target.checked })} /> Launch profiles without a visible window (headless)</label>
       <label>Custom Chromium executable (leave empty to use the bundled/downloaded Chromium)<input value={s.executablePath} onChange={e => setS({ ...s, executablePath: e.target.value })} placeholder="C:\\Path\\to\\chrome.exe" /></label>
       <label>Custom Firefox executable (stock Mozilla Firefox — separate gecko profile tree)<input value={s.firefoxExecutablePath || ''} onChange={e => setS({ ...s, firefoxExecutablePath: e.target.value })} placeholder="Leave empty to use the bundled runtime" /></label>
-      <p className="muted">Packaged builds launch the unmodified Mozilla Firefox ESR copied into resources/firefox. They do not search Program Files. A path entered here replaces that copy. Firefox is MPL 2.0; see FIREFOX-REDISTRIBUTION.txt beside the runtime. {runtime?.path ? <>Resolved executable: <code>{runtime.path}</code>.</> : 'No Firefox executable is resolved.'}</p>
+      <p className="muted">{runtime?.path ? <>Resolved executable: <code>{runtime.path}</code></> : 'No Firefox executable is resolved.'}</p>
       <label>Start page when a profile launches<input value={s.startUrl} onChange={e => setS({ ...s, startUrl: e.target.value })} placeholder="https://…" /></label>
       <label>Max running profiles at once (1–8)<input type="number" min={1} max={8} value={s.maxRunningProfiles ?? 4} onChange={e => setS({ ...s, maxRunningProfiles: Number(e.target.value) })} /></label>
       <label>Minimum free host memory guard (GiB, 0–4)<input type="number" min={0} max={4} value={s.minFreeMemoryGiB ?? 1} onChange={e => setS({ ...s, minFreeMemoryGiB: Number(e.target.value) })} /></label>
@@ -133,14 +183,14 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
         <select value={s.proxyHealthIntervalMinutes ?? 0} onChange={e => setS({ ...s, proxyHealthIntervalMinutes: Number(e.target.value) })}>
           <option value={0}>Never (test by hand)</option><option value={15}>Every 15 minutes</option><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option>
         </select></label>
-      <p className="muted">Each test is a small request through the proxy, so it uses a little of a metered plan. A proxy that fails is marked in the profile table and Strict profiles will not launch on it.</p>
-      <p className="muted">Latitude 5480 / 8 GiB defaults: 4 running profiles, 1 GiB free-memory guard, 2 parallel launches.</p>
+      <label className="check"><input type="checkbox" checked={!!s.strictProxyExitPinning} onChange={e => setS({ ...s, strictProxyExitPinning: e.target.checked })} /> Strict proxy exit: close the browser whenever the proxy exit IP or coordinates change</label>
+      <label className="check"><input type="checkbox" checked={!!s.autoRestartOnCrash} onChange={e => setS({ ...s, autoRestartOnCrash: e.target.checked })} /> Auto-restart a profile if its browser crashes</label>
     </section>
     <AutomationDriversPanel toast={toast} settings={s} onSettingsChange={setS} />
     <AutomationCliPanel />
     <AdbDevicesPanel toast={toast} />
     <section className="panel"><h2>Automation API</h2>
-      {token ? <><p className="muted">Use this token with <code>/api/v1</code> (header <code>Authorization: Bearer …</code>). Base URL changes each launch in the desktop app; see Diagnostics.</p>
+      {token ? <>
         <div className="row"><input readOnly className="mono-input" value={show ? token : '•'.repeat(24)} /><button onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button><button onClick={() => { navigator.clipboard.writeText(token); toast('Token copied', 'success'); }}>Copy</button></div></>
         : <p className="muted">In web mode the token is in <code>data/api-token</code> or <code>PM_API_TOKEN</code>.</p>}
     </section>
@@ -149,10 +199,10 @@ export function SettingsPage({ updateRequest, backupRequest = 0 }) {
     <section className="panel" id="data"><h2>Data and security</h2>
       <p>Data folder: <code>{diag?.dataDir || 'Unavailable'}</code></p>
       {window.pm?.openDataDir && <button onClick={() => window.pm.openDataDir()}>Open data folder</button>}
-      <p className="muted">Proxy passwords: {diag?.encryption?.backend || 'checking'}{diag?.encryption?.warning && <span className="err-text"> — {diag.encryption.warning}</span>}. Passwords are not shown in the profile overview, import lines, or this page.</p>
+      <p className="muted">Proxy passwords: {diag?.encryption?.backend || 'checking'}{diag?.encryption?.warning && <span className="err-text"> — {diag.encryption.warning}</span>}</p>
     </section>
     <section className="panel" id="diagnostics"><h2>Diagnostics and updates</h2>
-      <p className="muted">Version {diag?.version || 'see Diagnostics'}. Chromium follows the pinned manifest. There is no separate automatic application updater. Open Help and diagnostics to install or roll back the browser payload.</p>
+      <p className="muted">Version {diag?.version || 'see Diagnostics'}.</p>
     </section>
     <div id="backup"><BackupPanel toast={toast} /></div>
     </div></div>;
@@ -167,15 +217,12 @@ function AutomationCliPanel() {
     api('/api/webdriver').then(setWd).catch(e => setWdError(e.message));
   }, []);
   return <section className="panel"><h2>CLI &amp; automation</h2>
-    <p className="muted">Local-only automation via <code>npm run pm-cli -- help</code> and bearer-token <code>/api/v1</code>. Enable automation on a profile, launch it, then attach Playwright/Puppeteer to the CDP HTTP/WebSocket endpoints (Profiles → automation icon, or the profile row when running). Manual native launches without automation do not expose CDP.</p>
     {caps && <ul className="muted small">
       <li>Human input: Chromium CDP + Firefox geckodriver ({caps.specialKeySyntax})</li>
       <li>Cancel: <code>POST /api/profiles/:id/human-input/cancel</code></li>
       <li>Engines: {(caps.supportedEngines || []).join(', ')}</li>
     </ul>}
     {!caps && !wdError && <p className="muted" aria-busy="true">Loading capability report…</p>}
-    <h3 className="h3">Playwright / Puppeteer (CDP)</h3>
-    <p className="muted small">Connect to <code>wsEndpoint</code> from a running profile with automation enabled. Manual native launches without CDP cannot attach.</p>
     <h3 className="h3">WebDriver bridge (optional)</h3>
     {wdError && <p className="err-text">{wdError}</p>}
     {wd && <ul className="muted small">
@@ -214,8 +261,7 @@ function AdbDevicesPanel({ toast }) {
     catch (e) { toast(e.message, 'error'); }
   };
   return <section className="panel"><h2>Local Android devices (ADB)</h2>
-    <p className="muted">{report?.note || 'User-owned USB/network devices via host adb. Not a cloud phone farm.'}</p>
-    {diag?.mockMode && <p className="notice warn">Mock adb (PM_MOCK_ADB) — CI/dev only. Real USB behavior is not verified until adb is on PATH with a physical device.</p>}
+    {diag?.mockMode &&<p className="notice warn">Mock adb (PM_MOCK_ADB) — CI/dev only. Real USB behavior is not verified until adb is on PATH with a physical device.</p>}
     {diag && <p className="muted small">{diag.versionLine || 'adb version unknown'} · {diag.counts?.device || 0} ready, {diag.counts?.unauthorized || 0} unauthorized, {diag.counts?.offline || 0} offline
       {diag.selectedSerial && <> · Selected <code>{diag.selectedSerial}</code>{diag.selectedPresent ? '' : ' (missing)'}</>}</p>}
     {diag?.recoveryHints?.length > 0 && <ul className="muted small">{diag.recoveryHints.map(h => <li key={h}>{h}</li>)}</ul>}
@@ -271,7 +317,6 @@ function AutomationDriversPanel({ toast, settings, onSettingsChange }) {
     setBusy(false);
   };
   return <section className="panel"><h2>WebDriver helpers (optional cache)</h2>
-    <p className="muted">ChromeDriver and geckodriver are <strong>not</strong> bundled in the offline installer. You can cache verified builds under your data folder after opt-in. CfT ChromeDriver matches pinned Chromium {report?.chromedriver?.pinnedBrowserVersion || '…'}; geckodriver is Mozilla MPL-2.0. You can still use <code>PM_CHROMEDRIVER_PATH</code> / <code>PM_GECKODRIVER_PATH</code> or PATH.</p>
     <label className="check"><input type="checkbox" checked={!!settings.automationDriversOptIn} onChange={e => onSettingsChange({ ...settings, automationDriversOptIn: e.target.checked })} /> I want to download automation drivers into my Azwah Multi Browser data folder (explicit opt-in)</label>
     {report && <ul className="muted">
       <li>ChromeDriver: {report.chromedriver.installed ? <>installed <code>{report.chromedriver.path}</code></> : 'not cached'}</li>
@@ -282,7 +327,6 @@ function AutomationDriversPanel({ toast, settings, onSettingsChange }) {
       <button disabled={busy || !settings.automationDriversOptIn} onClick={() => install('geckodriver')}>Download geckodriver</button>
       <button disabled={busy || !settings.automationDriversOptIn} onClick={() => install('both')}>Download both</button>
     </div>
-    {!settings.automationDriversOptIn && <p className="muted">Save settings with opt-in checked, then download.</p>}
   </section>;
 }
 
@@ -366,7 +410,7 @@ function BackupPanel({ toast }) {
         <label className="check"><input type="checkbox" checked={selectedRestoreIds.includes(p.id)} onChange={e => setSelectedRestoreIds(ids => e.target.checked ? [...ids, p.id] : ids.filter(x => x !== p.id))} />
           <strong>{p.name}</strong> <span className="mono-sm">{p.id?.slice(0, 8)}…</span> · {p.fileCount ?? 0} files</label>
       </li>)}</ul>
-      <p className="muted">With none checked, restore imports the whole archive. Check one or more rows for selective restore (collision policy still applies). Not Multilogin’s cloud format.</p></div>}
+      </div>}
     {listing && !listing.profiles?.length && <p className="muted">{listing.encrypted ? 'Encrypted backup — enter passphrase and inspect again to preview profiles.' : 'No profiles listed in manifest.'}</p>}
     {result && <p className="muted">Added {result.added.length}, replaced {result.replaced.length}, renamed {result.renamed.length}{result.proxyDetached.length ? `, proxy detached on ${result.proxyDetached.length}` : ''}.</p>}
   </section>;

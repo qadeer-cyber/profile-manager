@@ -61,7 +61,6 @@ export function StorageDialog({ profile, onClose }) {
         <Mini label="Cache" value={formatBytes(info.cache.bytes)} />
         <Mini label="Site data" value={formatBytes(info.siteData.bytes)} />
       </div>
-      <p className="muted">Cleanup never deletes cookies, login data, history, preferences, bookmarks, or extensions. Cache removes Cache, Code Cache, GPU caches, and service-worker cache. Site data also removes local storage, IndexedDB, and the service worker. A running profile cannot be cleaned.</p>
       <label>Type clear-cache or clear-site-data<input value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="clear-cache" autoComplete="off" /></label>
       <button className="btn-danger" disabled={busy || !info.cleanupAllowed || (confirm !== 'clear-cache' && confirm !== 'clear-site-data')} onClick={cleanup}>{busy ? 'Working…' : 'Delete confirmed data'}</button>
       <div className="row" style={{ marginTop: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -96,7 +95,6 @@ export function StorageDialog({ profile, onClose }) {
           }}>Export history</button>
       </div>
       {notice && <p className={notice.ok ? 'muted' : 'err-text'} role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}
-      <p className="muted">Import adds to the existing bookmarks: folders with the same name are merged, a link already in the same folder is skipped, and only http and https links are imported. If the import fails, the profile’s bookmarks are left unchanged.</p>
       {profile.running && <p className="muted">Stop this profile to import or export on-disk bookmarks or history.</p>}
     </div>}
   </Dialog>;
