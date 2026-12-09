@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.11'
-  SOURCE_SHA: 1edafcc468b5da1e1aa8c4e0814805c9f4a688d3
-  ACCEPTANCE_RUN: '48134919891'
-  EXPECTED_SHA256: '6d00d6961047ebdaff6605b57ccf4ad4609caa02a78bdd4835786e4f88e1cc1e'
+  VERSION: '2.0.0-beta.12'
+  SOURCE_SHA: 3bea962e36b36d5c46c722bac1fa11cb961aec16
+  ACCEPTANCE_RUN: '48319767366'
+  EXPECTED_SHA256: 'a761753e0290c8aa5b0e1c8ba1391b1b24e968caced31d10e07ac3f3b46ec9e6'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -85,19 +85,17 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.11 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.12 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Naya compact UI (bilkul Multilogin jaisa): table-first profiles screen, chhote fonts aur spacing. Pehle wala bada/oversize look theek kar diya.
-          - Consistency check (Help and diagnostics > profile chuno): launch se pehle batata hai ke profile ki identity apne proxy aur khud se match karti hai ya nahi — koi browser khole baghair. Score 0-100 + har masle ki fix. WebRTC leak ki pehchान behtar ki: ab sirf "Disable non-proxied UDP" ko safe mana jata hai.
-          - Team sharing & roles (naya Team page): teammates ko encrypted sync relay ke zariye workspaces share karo. Har member ko ek-baar device token, aur per-workspace role ("Can view" / "Can edit"). Sirf kaun kaunsa workspace pull/push kar sakta hai — profiles, cookies ya proxy passwords kabhi share nahi hote.
-          - Pichhli releases ki har cheez shamil: crash par auto-restart (Settings, default band; 5 min mein 3 crash par ruk jata hai), tez launches (AZWAH Chromium sirf badalne par dubara verify hoti hai), rotating-proxy fix, "Strict proxy exit", delta updates aur interface zoom.
+          - Proxies page naya premium look (card grid): har proxy ka card health ring (0-100), country flag, status (Working/Failing/Untested) aur recent latency sparkline dikhata hai — sab real local check data se. Upar stat tiles + search/filter.
+          - Proxy test ab zyada bharosemand: pehle ek hi IP-check service par faisla hota tha, is liye theek proxy bhi "failed (unknown)" dikh jati thi. Ab kai services try hoti hain, aur faisla is par hota hai ke proxy ne connection khola ya nahi. Asli wajah saaf dikhti hai: "proxy refused" (traffic khatam / rate-limit / IP block), "credentials rejected" (ghalat user/pass), "connection dropped", ya "inconclusive" (proxy theek hai par check service ne jawab nahi diya).
+          - Poori app se faaltu explainer/help text hata di — saaf aur premium look. Zaroori cheezein (status, counts, warnings, validation) waise hi hain.
 
-          - New compact, table-first UI (Multilogin-style): smaller fonts and spacing; the previous oversized look is fixed.
-          - Consistency check (Help and diagnostics > pick a profile): before launch, a static 0-100 score for whether a profile's identity agrees with its proxy and with itself — no browser is opened — with a fix for each finding. WebRTC leak grading is now honest: only "Disable non-proxied UDP" counts as safe.
-          - Team sharing & roles (new Team page): share workspaces with teammates over the self-hosted encrypted sync relay. Each member gets a one-time device token and per-workspace roles ("Can view" = pull, "Can edit" = pull and push). Only who may pull or push which workspace is shared — never profiles, cookies, or proxy credentials.
-          - Includes everything from beta.10: auto-restart on crash (Settings, default OFF; crash-loop guard stops after 3 crashes in 5 minutes), faster launches (the bundled AZWAH Chromium is verified once and re-verified only when the binary changes), the rotating-proxy fix, "Strict proxy exit", delta updates, and interface zoom.
-          - Updates from beta.9/beta.10 are small deltas, applied with "Install and restart".
+          - New premium Proxies page (card grid): each proxy card shows a health ring (0-100), country flag, status (Working/Failing/Untested) and a recent latency sparkline — all from real local check data. Stat tiles and search/filter on top.
+          - More reliable proxy test: it used to judge a proxy by a single IP-check service, so a working proxy could show "failed (unknown)". It now tries several services and judges by whether the proxy opened the connection. The real reason is shown clearly: "proxy refused" (out of traffic / rate-limited / IP not allowed), "credentials rejected" (wrong user/pass), "connection dropped", or "inconclusive" (the proxy connected but no check service answered).
+          - Removed clutter explainer/help text across the whole app for a cleaner, premium look. Functional bits (status, counts, warnings, validation) are kept.
+          - Includes everything from beta.11: Proxies card grid is built on it, the compact table-first UI, the pre-launch consistency check, and Team sharing & roles.
           - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
