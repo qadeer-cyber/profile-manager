@@ -246,7 +246,8 @@ def main():
     provenance.unlink(missing_ok=True)
     (output / "args.gn").write_text(
         'target_os = "win"\ntarget_cpu = "x64"\nis_debug = false\n'
-        'is_component_build = false\nis_chrome_branded = false\nsymbol_level = 0\n'
+        'is_component_build = false\nis_chrome_branded = false\n'
+        'proprietary_codecs = true\nffmpeg_branding = "Chrome"\nsymbol_level = 0\n'
     )
     run([str(tools / "gn"), "gen", str(output)], source, env, reserve)
     run([str(tools / "autoninja"), "-C", str(output), "-j", str(options.jobs), "chrome"],
