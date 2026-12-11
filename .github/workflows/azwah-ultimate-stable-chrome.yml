@@ -7,7 +7,7 @@ on:
       native_run_id:
         description: 'Chromium chain run whose verified AZWAH Chromium archive goes into the installer'
         required: false
-        default: '45238937503'
+        default: '48536514745'
 permissions:
   contents: read
   # Needed to download the AZWAH Chromium archive from the chain run.
@@ -24,7 +24,7 @@ jobs:
       # Current installers (A and the update-test B) carry AZWAH Chromium; the rebuilt old baseline ignores this.
       AZWAH_INCLUDE_NATIVE_CHROMIUM: '1'
       # Chain run whose verified AZWAH Chromium archive a push build packages (manual dispatch can name another).
-      NATIVE_RUN: '47203160219'
+      NATIVE_RUN: '48536514745'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +67,7 @@ jobs:
           node --test test/update-download.test.js test/tab-restore.test.js test/launch-memory-threshold.test.js test/dbip-location.test.js test/privacy-evidence.test.js test/chrome-stable.test.js test/proxy-location.test.js test/ultimate-migrate.test.js test/windows-owner-snapshot.test.js test/windows-owner-secrets.test.js test/termination-evidence.test.js test/m17-crash-recovery.test.js test/backup.test.js test/backup-encrypted.test.js test/portable-purge-crash.test.js test/release-updates.test.js
           exit $LASTEXITCODE
       # Owner decision 2026-11-24: AZWAH Chromium is included and is the default browser for new profiles.
-      # Archive 4b771363…81e1 was built, smoke-tested with the sandbox on and re-tested on a fresh runner (run 45238937503).
+      # Archive 5121d63c…c68b (run 48536514745) adds proprietary codecs (H.264/AAC) so Facebook/Instagram video plays.
       - name: Download the verified AZWAH Chromium archive
         uses: actions/download-artifact@v4
         with:
@@ -84,7 +84,7 @@ jobs:
           if (!$zip) { throw 'AZWAH Chromium archive missing.' }
           $hash = (Get-FileHash -LiteralPath $zip.FullName).Hash.ToLowerInvariant()
           Write-Output "AZWAH_CHROMIUM_ARCHIVE bytes=$($zip.Length) sha256=$hash"
-          if ('${{ inputs.native_run_id || env.NATIVE_RUN }}' -eq '45238937503' -and $hash -ne '4b7713638e174c44b7feebe686649bc370b3ffb3961549f9549ac6bdd13e81e1') { throw 'AZWAH Chromium archive SHA-256 differs from the tested build.' }
+          if ('${{ inputs.native_run_id || env.NATIVE_RUN }}' -eq '48536514745' -and $hash -ne '5121d63c6c423598c2232c5f8e64eae309bef557891e22de3d6b851a0c42c68b') { throw 'AZWAH Chromium archive SHA-256 differs from the tested build.' }
           $stage = 'build/native-chromium-runtime'
           if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $stage
