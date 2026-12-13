@@ -123,6 +123,13 @@ jobs:
           $exe = Get-Item (Join-Path $dir $name)
           $hash = (Get-FileHash -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
           "$hash  $name" | Set-Content (Join-Path $dir 'SHA256SUMS.txt')
+          # Back up the Beta A installer and its checksum now, while they are freshly built. Later installed-app
+          # smokes (reinstall and in-place upgrade) can evict this file from the working tree, but the online-update
+          # step still has to install Beta A from here, so a dedicated step restores it from this backup first.
+          $backup = Join-Path $env:RUNNER_TEMP 'azwah-beta-a-backup'
+          New-Item -ItemType Directory -Force -Path $backup | Out-Null
+          Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $backup $name) -Force
+          Copy-Item -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -Destination (Join-Path $backup 'SHA256SUMS.txt') -Force
           $label = if ($env:GITHUB_REF -eq 'refs/heads/hardening/azwah-windows-reliability') { 'AZWAH Windows Beta — Reliability Hardening' } else { 'AZWAH Windows' }
           $version = node -p "require('./electron-builder.ultimate-stable.cjs').extraMetadata.version"
           if ($LASTEXITCODE -ne 0 -or !$version) { throw 'Installer version metadata is missing.' }
@@ -261,6 +268,30 @@ jobs:
           npx electron-builder --config electron-builder.ultimate-update-test.cjs --win nsis --x64 --publish never
           $b = Get-Item 'release-update-b/Azwah-Setup-x64.exe'
           Write-Output "Beta B 2.0.0-beta.13 bytes=$($b.Length) SHA-256=$((Get-FileHash -LiteralPath $b.FullName).Hash.ToLowerInvariant())"
+      - name: Restore the Beta A installer and reclaim disk before the online update test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'release-ultimate-stable'
+          $backup = Join-Path $env:RUNNER_TEMP 'azwah-beta-a-backup'
+          # Reclaim space from earlier install/upgrade smokes so the online-update install (Beta A + Beta B) has room.
+          foreach ($t in 'azwah-stable-install', 'azwah-upgrade-install') {
+            Remove-Item (Join-Path $env:RUNNER_TEMP $t) -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'azwah-fresh-*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          # An earlier installed-app smoke can evict the Beta A installer from the working tree; the online-update step
+          # still installs Beta A from here, so restore it (and its checksum) from the build-time backup when missing,
+          # then confirm the restored file still matches its recorded SHA-256 before the test relies on it.
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          foreach ($f in 'Azwah-Setup-x64.exe', 'SHA256SUMS.txt') {
+            $dest = Join-Path $dir $f
+            if (!(Test-Path $dest)) { Copy-Item -LiteralPath (Join-Path $backup $f) -Destination $dest -Force }
+          }
+          $exe = Get-Item (Join-Path $dir 'Azwah-Setup-x64.exe')
+          $hash = (Get-FileHash -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+          $expected = ((Get-Content -Raw (Join-Path $dir 'SHA256SUMS.txt')).Trim() -split '\s+')[0]
+          if ($hash -ne $expected) { throw 'Restored Beta A installer does not match its recorded SHA-256.' }
+          Write-Output "Beta A installer ready for the online update test: $hash"
       - name: Verify online update Beta A to Beta B with preserved profile data
         shell: pwsh
         run: |
