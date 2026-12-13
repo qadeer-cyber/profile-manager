@@ -1,0 +1,59 @@
+/* Proxies page — premium card grid (Template C). Reuses base tokens (--surface, --surface-2, --border, --text,
+   --text-2, --accent, --ok, --warn, --bad, --hover) and the shared .tag / .icon-btn / .mono-sm classes.
+   Scoped to .proxy-cards so nothing else (least of all the sidebar) is affected. */
+
+.proxy-selectall { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+
+.proxy-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 4px; }
+.proxy-cards-empty { grid-column: 1 / -1; }
+
+.pcard { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: box-shadow .12s, border-color .12s; }
+.pcard:hover { box-shadow: 0 1px 2px rgba(20,30,60,.05), 0 8px 22px rgba(20,30,60,.07); }
+.pcard.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pcard-pick { position: absolute; top: 12px; right: 12px; }
+
+.pcard-head { display: flex; align-items: center; gap: 11px; padding-right: 22px; }
+.pcard-ring { --p: 0; position: relative; width: 44px; height: 44px; flex: none; border-radius: 50%;
+  background: conic-gradient(var(--ring-c, var(--ok)) calc(var(--p) * 1%), var(--surface-2) 0); display: grid; place-items: center; }
+.pcard-ring::after { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; background: var(--surface); }
+.pcard-ring b { position: relative; z-index: 1; font-size: 12px; font-weight: 750; color: var(--text); }
+.pcard-ring.ring-ok { --ring-c: var(--ok); }
+.pcard-ring.ring-bad { --ring-c: var(--bad); background: var(--bad-weak, #fbe9e9); }
+.pcard-ring.ring-bad b { color: var(--bad); }
+.pcard-ring.ring-idle { background: var(--surface-2); }
+.pcard-ring.ring-idle b { color: var(--text-2); }
+
+.pcard-id { min-width: 0; flex: 1; }
+.pcard-name { font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.pcard-tags .tag { font-size: 10.5px; padding: 1px 7px; }
+
+.pcard-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; white-space: nowrap; align-self: flex-start; }
+.pcard-status i { width: 8px; height: 8px; border-radius: 50%; }
+.pcard-status.ok { color: var(--ok); } .pcard-status.ok i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent); }
+.pcard-status.bad { color: var(--bad); } .pcard-status.bad i { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent); }
+.pcard-status.idle { color: var(--text-2); } .pcard-status.idle i { background: #9aa4b6; }
+
+.pcard-exit { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pcard-flag { font-size: 15px; line-height: 1; }
+.pcard-exit .mono-sm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.pcard-line { min-height: 16px; }
+
+.pcard-metrics { display: flex; align-items: flex-end; gap: 14px; }
+.pcard-metrics > div { display: flex; flex-direction: column; gap: 2px; }
+.pcard-metrics span { font-size: 10.5px; color: var(--text-2); text-transform: uppercase; letter-spacing: .03em; }
+.pcard-metrics b { font-size: 15px; font-weight: 700; }
+.pcard-metrics b.ok-text { color: var(--ok); }
+.pcard-trend { flex: 1; align-items: flex-start; }
+.pcard-spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 2px; }
+.pcard-spark span { width: 3px; border-radius: 2px; background: var(--accent); opacity: .8; }
+.pcard-spark span.bad { background: var(--bad); opacity: .7; }
+.pcard-spark.empty { display: inline-block; width: 46px; height: 22px; border-radius: 4px; background: repeating-linear-gradient(90deg, var(--surface-2), var(--surface-2) 3px, transparent 3px, transparent 5px); opacity: .5; }
+
+.pcard-foot { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; margin-top: 2px; }
+.pcard-test, .pcard-ghost { height: 30px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 0 11px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.pcard-test:hover, .pcard-ghost:hover { background: var(--hover); }
+.pcard-test:disabled { opacity: .55; cursor: default; }
+.pcard-ghost { color: var(--text-2); }
+.pcard-foot .icon-btn { margin-left: 0; }
+.pcard-foot .icon-btn.danger { margin-left: auto; }

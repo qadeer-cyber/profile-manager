@@ -15,7 +15,15 @@ assert.ok(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' 
 const root = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'azwah-fresh-'));
 const install = path.join(root, 'installed'), data = path.join(root, 'userdata');
 const exe = path.join(install, 'AZWAH.exe');
-const installer = path.resolve('release-ultimate-stable/Azwah-Setup-x64.exe');
+// Preserve a pristine copy of the distributed installer up front. Installing seeds the update cache from the
+// Setup.exe and records its path in installer-source.txt; the app's adoptInstaller may then adopt and remove the
+// file it was installed from (by design — AZWAH tolerates the downloaded Setup.exe being deleted afterwards). So
+// the qualification's second install must not depend on the original surviving the first install/run/uninstall
+// cycle: install each time from a fresh disposable copy derived from this pristine one.
+const installerSource = path.resolve('release-ultimate-stable/Azwah-Setup-x64.exe');
+const pristineInstaller = path.join(root, 'installer-pristine.exe');
+fs.copyFileSync(installerSource, pristineInstaller);
+let installerSeq = 0;
 const report = { host: { os: os.version(), cpu: os.cpus()[0].model, logicalCores: os.cpus().length,
   ramGiB: +(os.totalmem() / 2 ** 30).toFixed(2) }, samples: [], timingsMs: [] };
 let application, ui, cacheRequests = 0;
@@ -36,6 +44,8 @@ const proxy = new ProxyServer({ host: '127.0.0.1', port: 0, prepareRequestFuncti
   throw new Error('Outside fixture scope');
 } });
 function setup() {
+  const installer = path.join(root, `Azwah-Setup-x64-${++installerSeq}.exe`);
+  fs.copyFileSync(pristineInstaller, installer);
   execFileSync(installer, ['/S', '/D=' + install], { timeout: 180000 });
   assert.ok(fs.existsSync(exe));
 }
@@ -59,7 +69,7 @@ async function open() {
   await ui.locator('main[data-shot="profiles"]').waitFor({ timeout: 60000 });
   const info = await ui.evaluate(() => window.pm.appInfo());
   assert.equal(info.packaged, true);
-  assert.equal(info.version, '2.0.0-beta.4');
+  assert.equal(info.version, '2.0.0-beta.13');
   assert.equal(path.resolve(info.userData), data);
 }
 async function api(method, route, body, status = 200) {

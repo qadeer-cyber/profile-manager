@@ -1,6 +1,6 @@
 import { lookupDbipNetwork } from './dbip-location.js';
 import { deriveMacLabel, randomMacLabel } from './mac-label.js';
-import { publicIp, resolveProxyLocation } from './proxy-location.js';
+import { publicIp, resolveProxyLocation, EXIT_ENDPOINTS } from './proxy-location.js';
 import { resolveWindowsChromeStable } from './browser-runtime/chrome-stable.js';
 import { predictStableLaunchMode } from './browser-runtime/stable-launch-mode.js';
 import { parseProxyLine } from './proxy-line.js';
@@ -59,6 +59,10 @@ import {
   assertWorkspaceAccess, vaultStorageAvailable, exportWorkspaceBundle, bulkAssignProfilesToWorkspace, importWorkspaceBundle,
 } from './workspaces.js';
 import {
+  listMembers, getMember, createMember, updateMember, deleteMember,
+  rotateToken, revokeToken, setWorkspaceRole, syncPrincipals,
+} from './team.js';
+import {
   configureCookieRobot, createCookieRobotJob, getCookieRobotJob, listCookieRobotJobs, cancelCookieRobotJob, retryCookieRobotJob, cookieRobotReport,
 } from './cookie-robot-jobs.js';
 import { buildProfileConfigDocument, profileConfigJsonSchema, normalizeProfileConfigInput, profileConfigWarnings } from './profile-config-engine.js';
@@ -109,6 +113,7 @@ import { buildEndpoint, createAccount, deleteAccount, listAccounts, listWebshare
 import { hostHardware, observeBrowser, UNSUPPORTED_OVERRIDES } from './hardware.js';
 import { advancedLaunchPlan } from './advanced-launch.js';
 import { fingerprintFindings, readPreviousObservation } from './fingerprint-consistency.js';
+import { assessProfileConsistency } from './consistency-engine.js';
 import { FINGERPRINT_CATEGORIES, verificationByCategory } from './fingerprint-catalog.js';
 import { assertDevicePresetSupported, describeHost, hostLabel, presetMatrix } from './device-identity.js';
 const HOST_DEVICE = describeHost(process.platform, os.release(), typeof os.version === 'function' ? os.version() : '');
@@ -189,6 +194,8 @@ const SETTINGS_DEFAULTS = {
   maxConcurrentLaunches: 2,
   launchReservationSeconds: 120,
   automationDriversOptIn: false,
+  strictProxyExitPinning: false,
+  autoRestartOnCrash: false,
   proxyHealthIntervalMinutes: 0,
 };
 
@@ -217,7 +224,7 @@ const row2p = (r, batch) => {
   if (lib) {
     proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
       // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
-      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, testedAt: lib.last_tested_at ?? null } };
+      lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, latencyMs: lib.last_test_latency_ms ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
   }
   delete r.proxy; // legacy inline column (cleared by migration v6)
@@ -1290,6 +1297,8 @@ function publicProxy(r) {
   return { id: r.id, name: r.name, type: r.type, host: r.host, port: r.port, username: r.username, hasPassword: !!r.password, tags: JSON.parse(r.tags),
     provider: r.provider || null, providerRef: r.provider_ref || null, providerMeta: safeProviderMeta(r.provider_meta),
     lastTest: { status: r.last_test_status ?? null, ip: r.last_test_ip ?? null, latencyMs: r.last_test_latency_ms ?? null, error: r.last_test_error ?? null, testedAt: r.last_tested_at ?? null },
+    // Recent health checks (oldest→newest) for the card sparkline. A small bounded slice, not the full history.
+    latencySeries: db.prepare('SELECT status, latency_ms AS latencyMs, tested_at AS testedAt FROM proxy_checks WHERE proxy_id=? ORDER BY tested_at DESC LIMIT 14').all(r.id).reverse(),
     trafficPolicy: getTrafficPolicy(r.id),
     assignedProfiles: db.prepare('SELECT COUNT(*) n FROM profiles WHERE proxy_id=?').get(r.id).n, createdAt: r.created_at, updatedAt: r.updated_at };
 }
@@ -1391,22 +1400,31 @@ function importProxies(b) {
 // Real request through the proxy to an IP-echo service, with classified errors.
 export function classifyProxyError(e) {
   const code = e?.code || '', msg = String(e?.message || e || '');
+  if (code === 'PROXY_REFUSED') return 'proxy_refused';
   if (/407|auth(entication)? (failed|required)|Socks5 Authentication failed|authentication/i.test(msg) || code === 'PROXY_AUTH') return 'auth_failed';
   if (code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) return 'connect_refused';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /ENOTFOUND|EAI_AGAIN|getaddrinfo/.test(msg)) return 'dns';
   if (code === 'ETIMEDOUT' || code === 'PROXY_TIMEOUT' || /timed? ?out/i.test(msg)) return 'timeout';
   if (/socks|handshake|Parse Error|HPE_|wrong version number|packet length too long|unknown protocol|invalid response|Bad response|EPROTO|ERR_SSL/i.test(msg) || /^HPE_|^ERR_SSL|EPROTO/.test(code)) return 'protocol_unsupported';
+  // The proxy accepted the connection and then dropped it (reset, closed before answering, hung up).
+  if (['ECONNRESET', 'EPIPE', 'ECONNABORTED'].includes(code) || /ECONNRESET|EPIPE|socket hang up|ended before receiving CONNECT|disconnected before secure TLS|socket closed/i.test(msg)) return 'connection_reset';
   return 'unknown';
 }
-async function runProxyTest(px) {
+const PROXY_TEST_MESSAGES = {
+  timeout: ms => `No response from proxy within ${ms} ms`,
+  auth_failed: () => 'Proxy authentication failed. Check the saved username and password.',
+  connect_refused: () => 'The proxy host refused the connection. Check the port and that the proxy is online.',
+  connection_reset: () => 'The proxy accepted the connection and then dropped it. Check the port, the protocol (HTTP or SOCKS5) and that the proxy allows this computer\u2019s IP.',
+};
+export async function runProxyTest(px, { targets: targetList } = {}) {
   const timeoutMs = Number(process.env.PM_PROXY_TEST_TIMEOUT_MS || 10000);
   const auth = px.username ? `${encodeURIComponent(px.username)}:${encodeURIComponent(px.password)}@` : '';
   const host = px.host;
   const authority = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const scheme = px.type === 'socks5' ? 'socks5h' : px.type;
   const url = `${scheme}://${auth}${authority}:${px.port}`; // https = TLS to the proxy itself
-  const agent = px.type === 'socks5' ? new SocksProxyAgent(url, { timeout: timeoutMs }) : new HttpsProxyAgent(url, { timeout: timeoutMs, rejectUnauthorized: !proxyTestInsecureTls() });
-  const target = process.env.PROXY_TEST_URL || 'https://api.ipify.org?format=json';
+  // One IP-echo service is not the proxy: when the proxy connects but a service does not answer, the next one is tried.
+  const targets = targetList || (process.env.PROXY_TEST_URL ? [process.env.PROXY_TEST_URL] : EXIT_ENDPOINTS);
   const t0 = Date.now();
   // Resolve the proxy host first so DNS problems are reported as `dns` rather than a generic timeout.
   if (!/^\[|^\d+\.\d+\.\d+\.\d+$/.test(host)) {
@@ -1416,29 +1434,51 @@ async function runProxyTest(px) {
     ]);
     if (dnsErr) return { ok: false, ip: null, error: 'dns', message: `Cannot resolve proxy host ${host}: ${dnsErr.code || dnsErr.message}`, latencyMs: Date.now() - t0 };
   }
-  return await new Promise(resolve => {
-    let settled = false;
+  // `viaProxy` is true once the proxy has answered the CONNECT with 200: from then on a failure belongs to the
+  // destination (the IP-echo service), not to the proxy.
+  const attempt = target => new Promise(resolve => {
+    const agent = px.type === 'socks5' ? new SocksProxyAgent(url, { timeout: timeoutMs }) : new HttpsProxyAgent(url, { timeout: timeoutMs, rejectUnauthorized: !proxyTestInsecureTls() });
+    let settled = false, connectStatus = null;
     const done = v => { if (!settled) { settled = true; clearTimeout(hard); resolve({ latencyMs: Date.now() - t0, ...v }); } };
-    const fail = e => { const error = classifyProxyError(e); done({ ok: false, ip: null, error, message: error === 'timeout' ? `No response from proxy within ${timeoutMs} ms` : error === 'auth' ? 'Proxy authentication failed. Check the saved username and password.' : `Proxy connection failed (${error}).` }); };
+    const fail = e => {
+      const error = classifyProxyError(e);
+      const reached = px.type !== 'socks5' && connectStatus === 200;
+      done({ ok: false, ip: null, error, message: (PROXY_TEST_MESSAGES[error] || (() => `Proxy connection failed (${error}).`))(timeoutMs), viaProxy: reached });
+    };
     const hard = setTimeout(() => { req.destroy(); fail(Object.assign(new Error('timeout'), { code: 'PROXY_TIMEOUT' })); }, timeoutMs);
     const req = (target.startsWith('https') ? https : http).get(target, { agent }, resp => {
       let body = ''; resp.on('data', d => { if (body.length < 4096) body += d; });
       resp.on('end', () => {
         if (resp.statusCode === 407) return fail(Object.assign(new Error('Proxy authentication required (407)'), { code: 'PROXY_AUTH' }));
-        if (resp.statusCode !== 200) return done({ ok: false, ip: null, error: 'unknown', message: `IP lookup returned HTTP ${resp.statusCode}`, status: resp.statusCode });
+        // An HTTP proxy that does not answer the CONNECT with 200 (502, 503, 403, 429, ...) is refusing the tunnel; that reply
+        // is the proxy's, not the IP-echo service's.
+        if (connectStatus != null && connectStatus !== 200) return done({ ok: false, ip: null, error: 'proxy_refused', status: connectStatus, viaProxy: false,
+          message: `The proxy refused to open the connection (HTTP ${connectStatus}). It may be out of traffic, rate-limited, blocking this destination or not allowing this computer\u2019s IP.` });
+        if (resp.statusCode !== 200) return done({ ok: false, ip: null, error: 'lookup_failed', status: resp.statusCode, viaProxy: true, message: `The proxy connected, but the IP lookup service answered HTTP ${resp.statusCode}.` });
         let ip = null;
         try { ip = JSON.parse(body).ip ?? null; } catch { ip = body.trim().split(/\s/)[0] || null; }
         ip = publicIp(ip);
-        if (!ip) return done({ ok: false, ip: null, error: 'unknown', message: 'The proxy did not return a verified public IP.' });
+        if (!ip) return done({ ok: false, ip: null, error: 'lookup_failed', viaProxy: true, message: 'The proxy connected, but did not return a verified public IP.' });
         done({ ok: true, ip, error: null, message: null, status: resp.statusCode });
       });
       resp.on('error', fail);
     });
-    req.on('error', e => {
-      // https-proxy-agent reports a non-200 CONNECT reply as a generic socket error; 407 is surfaced via the message on some versions
-      fail(e);
-    });
+    req.on('proxyConnect', connect => { connectStatus = connect?.statusCode ?? null; });
+    req.on('error', fail);
   });
+  let last = null;
+  for (const target of targets) {
+    last = await attempt(target);
+    if (last.ok) return last;
+    // Only a destination-side failure (the proxy connected, the service did not answer usably) is worth another service.
+    if (!(last.viaProxy || last.error === 'lookup_failed')) break;
+  }
+  if (last.viaProxy && targets.length > 1) {
+    return { ...last, error: 'lookup_failed', inconclusive: true,
+      message: `The proxy connected, but none of the ${targets.length} IP lookup services answered usably (${last.message.replace(/\.$/, '')}). The proxy itself may be fine; try again later.` };
+  }
+  if (last.error === 'lookup_failed') last.inconclusive = true;
+  return last;
 }
 async function testLibraryProxy(id, previewLocation = false) {
   const r = mustProxy(id);
@@ -1447,16 +1487,22 @@ async function testLibraryProxy(id, previewLocation = false) {
   const proxy = { id, revision: r.updated_at, type: r.type, host: r.host, port: r.port, username: r.username, password };
   const res = await runProxyTest(proxy);
   const testedAt = new Date().toISOString();
-  db.prepare('UPDATE proxies SET last_test_status=?, last_test_ip=?, last_test_latency_ms=?, last_test_error=?, last_tested_at=? WHERE id=?')
-    .run(res.ok ? 'ok' : 'failed', res.ip, res.latencyMs, res.error, testedAt, id);
-  db.prepare('INSERT INTO proxy_checks (proxy_id, status, latency_ms, error, tested_at) VALUES (?,?,?,?,?)').run(id, res.ok ? 'ok' : 'failed', res.latencyMs, res.error, testedAt);
+  if (res.inconclusive) {
+    // The proxy connected but no IP lookup service answered: that says nothing about the proxy, so it is not marked failed
+    // (a failed mark shows "proxy failed" and stops Strict profiles from launching). The earlier verdict stays.
+    db.prepare('UPDATE proxies SET last_test_error=?, last_tested_at=? WHERE id=?').run(res.error, testedAt, id);
+  } else {
+    db.prepare('UPDATE proxies SET last_test_status=?, last_test_ip=?, last_test_latency_ms=?, last_test_error=?, last_tested_at=? WHERE id=?')
+      .run(res.ok ? 'ok' : 'failed', res.ip, res.latencyMs, res.error, testedAt, id);
+    db.prepare('INSERT INTO proxy_checks (proxy_id, status, latency_ms, error, tested_at) VALUES (?,?,?,?,?)').run(id, res.ok ? 'ok' : 'failed', res.latencyMs, res.error, testedAt);
+  }
   db.prepare('DELETE FROM proxy_checks WHERE proxy_id=? AND id NOT IN (SELECT id FROM proxy_checks WHERE proxy_id=? ORDER BY id DESC LIMIT 50)').run(id, id);
   let location, locationError;
   if (previewLocation && res.ok) {
     try { location = await resolveProxyLocation(proxy, { credentials: geoIpCredentials }); }
     catch (error) { locationError = error.message; }
   }
-  return { ok: res.ok, ip: res.ip, latencyMs: res.latencyMs, error: res.error, message: res.message, location, locationError,
+  return { ok: res.ok, ip: res.ip, latencyMs: res.latencyMs, error: res.error, message: res.message, inconclusive: res.inconclusive || undefined, location, locationError,
     network: await exitNetwork(res), proxy: publicProxy(proxyRow(id)) };
 }
 // Which network the exit IP belongs to (offline DB-IP ASN Lite). Diagnosis only.
@@ -1677,6 +1723,28 @@ function mountProxyRoutes(r) {
     throw err(400, 'mode must be direct or library');
   }));
 }
+function mountTeam(router) {
+  // Team roster + per-workspace share roles for the encrypted sync relay. A device access token is returned in
+  // plaintext ONLY by the create and rotate routes, once; it is stored hashed and never read back.
+  router.get('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(listMembers()); }));
+  router.get('/team/members/:id', wrap((req, res) => {
+    const m = getMember(req.params.id);
+    if (!m) throw err(404, 'Member not found');
+    res.set('Cache-Control', 'no-store'); res.json(m);
+  }));
+  router.post('/team/members', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.status(201).json(createMember(req.body || {})); }));
+  router.patch('/team/members/:id', wrap((req, res) => res.json(updateMember(req.params.id, req.body || {}))));
+  router.delete('/team/members/:id', wrap((req, res) => { deleteMember(req.params.id); res.status(204).end(); }));
+  router.post('/team/members/:id/token/rotate', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(rotateToken(req.params.id)); }));
+  router.post('/team/members/:id/token/revoke', wrap((req, res) => res.json(revokeToken(req.params.id))));
+  router.put('/team/members/:id/workspaces/:workspaceId', wrap((req, res) => {
+    const role = req.body?.role ?? null;
+    res.json(setWorkspaceRole(req.params.id, req.params.workspaceId, role));
+  }));
+  // The principals the relay would authorise right now, for the sync setup screen. Hashes only, never tokens.
+  router.get('/team/principals', wrap((req, res) => { res.set('Cache-Control', 'no-store'); res.json(syncPrincipals()); }));
+}
+
 function mountWorkspace(router) {
   router.post('/workspaces/:id/sync/push', wrap(async (req, res) => {
     res.json(await pushWorkspaceSnapshot(req.params.id, req.body || {}));
@@ -1931,6 +1999,17 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   ui.post('/profiles/:id/launch', wrap(async (req, res) => res.json(await doLaunch(req.params.id, req.body))));
   ui.post('/profiles/:id/launch/cancel', wrap(async (req, res) => res.json(engine.cancelLaunch(req.params.id))));
   ui.get('/profiles/:id/launch-status', wrap(async (req, res) => { must(req.params.id); res.json(engine.launchStatus(req.params.id)); }));
+  // Pre-launch (static) consistency: analyse the saved settings against the proxy's known exit, no browser needed.
+  ui.get('/profiles/:id/consistency', wrap((req, res) => {
+    const p = must(req.params.id);
+    const cached = getSetting('proxy-location:' + p.id, null);
+    const proxyLocation = cached && cached.proxyId === (p.proxy?.id ?? null)
+      && (cached.proxyRevision ?? null) === (p.proxy?.revision ?? null) && cached.expiresAt > Date.now() ? cached : null;
+    res.json(assessProfileConsistency({
+      advanced: p.advancedSettings || {}, browserSettings: p.browserSettings || {},
+      webrtc: p.webrtcSettings || { mode: 'browser_default' }, proxy: p.proxy || null, proxyLocation,
+    }));
+  }));
   ui.get('/resources', wrap((req, res) => res.json(engine.resourceSnapshot())));
   ui.get('/monitoring', wrap(async (req, res) => {
     res.json(await buildMonitoringReport(engine.monitoringSessions(), { refresh: req.query.refresh !== '0' }));
@@ -1947,6 +2026,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(ui);
   mountProfileOps(ui, { managedSessions: Boolean(uiToken) });
   mountWorkspace(ui);
+  mountTeam(ui);
   mountProviderRoutes(ui);
   ui.post('/proxy/test', wrap(async (req, res) => res.json(await testProxy(req.body.proxy || req.body))));
   ui.post('/profiles/:id/test-proxy', wrap(async (req, res) => {
@@ -1994,6 +2074,8 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
       setSetting('launchReservationSeconds', n);
     }
     if ('automationDriversOptIn' in b) setSetting('automationDriversOptIn', !!b.automationDriversOptIn);
+    if ('strictProxyExitPinning' in b) setSetting('strictProxyExitPinning', !!b.strictProxyExitPinning);
+    if ('autoRestartOnCrash' in b) setSetting('autoRestartOnCrash', !!b.autoRestartOnCrash);
     if ('proxyHealthIntervalMinutes' in b) {
       const n = Number(b.proxyHealthIntervalMinutes);
       if (!HEALTH_INTERVALS.includes(n)) throw err(400, `proxyHealthIntervalMinutes must be one of ${HEALTH_INTERVALS.join(', ')} (0 is off)`);
@@ -2083,6 +2165,7 @@ export function createApp({ uiToken = process.env.PM_UI_TOKEN || null, staticDir
   mountExtensionRoutes(v1);
   mountProfileOps(v1, { allowOverride: true });
   mountWorkspace(v1);
+  mountTeam(v1);
   mountProviderRoutes(v1);
   v1.get('/running', (req, res) => res.json(engine.runningIds().map(id => publicP(get(id)))));
   v1.post('/bulk/create', wrap((req, res) => {

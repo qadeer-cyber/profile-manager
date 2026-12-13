@@ -36,11 +36,10 @@ export function DiagnosticsPage({ eventsLog }) {
       <button className="primary" type="button" onClick={() => exportReport('/api/diagnostics/lifecycle-report', 'lifecycle')}>Export Diagnostic Report</button>
       <button type="button" onClick={() => exportReport('/api/google-compat/report', 'google-compat', { method: 'POST', body: { probe: true } })} aria-label="Export Google compatibility diagnostic">Export Google compatibility (local JSON)</button>
       <button onClick={load} aria-label="Refresh app information">Refresh</button></header>
-    <section className="panel"><p className="muted small">The Google compatibility export is saved on this PC only. It does not solve CAPTCHAs, does not send data to Azwah Multi Browser servers, and redacts proxy passwords. Use it to compare launch shape, DNS, and reCAPTCHA script reachability with ordinary Chrome.</p></section>
     <RecoveryPanel />
     <ProfileDiagnostics />
     <section className="panel"><h2>Stock browser engines (M2 / M3)</h2>
-      <p className="muted">Visible Windows profiles use installed Google Chrome Stable. <a href="https://www.google.com/chrome/" target="_blank" rel="noreferrer">Get Chrome from Google</a>.</p>
+      <p className="muted"><a href="https://www.google.com/chrome/" target="_blank" rel="noreferrer">Get Chrome from Google</a></p>
       {stockError && <p className="err-text">{stockError}</p>}
       {!stock && !stockError && <p className="muted" aria-busy="true">Loading engine report…</p>}
       {stock && <div className="cols">
@@ -55,7 +54,6 @@ export function DiagnosticsPage({ eventsLog }) {
         <p className="muted small">{stock.m2.note} {stock.m3.note}</p>
         {stock.capabilityMatrix?.rows && <details className="muted small"><summary>Engine capability rows ({stock.capabilityMatrix.rows.length})</summary>
           <ul>{stock.capabilityMatrix.rows.filter(r => /fingerprint|canvas|webgl|webgpu|audio|font|media|port|google|custom/i.test(r.id + r.title)).map(r => <li key={r.id}><strong>{r.state}</strong> — {r.title}{r.note ? ` · ${r.note}` : ''}</li>)}</ul>
-          <p>Fingerprint masking limits (M20–M30): stock CfT/Firefox only — see <code>PHASE_TWO_STOCK_FINGERPRINT_FEASIBILITY.md</code> and feasible-local acceptance <code>FEASIBLE_LOCAL_ACCEPTANCE_M20_M30.md</code>.</p>
         </details>}
       </div>}
     </section>
@@ -76,7 +74,6 @@ export function DiagnosticsPage({ eventsLog }) {
         {b.install.log && <pre className="log">{b.install.log.slice(-1200)}</pre>}
         {upd?.rollback?.supported && <>
           <h3 className="muted">CfT rollback slots</h3>
-          <p className="muted small">Reinstall moves the current tree to a timestamped backup. Roll back swaps the active slot with the latest backup.</p>
           {upd.slots?.map(slot => <div key={slot.name} className="muted small">{slot.name}: {slot.active?.present ? 'installed' : 'missing'} · backups {slot.backups?.length || 0}</div>)}
           {upd.rollback.available && backups && <div className="row" style={{ marginTop: 8 }}>
             <button disabled={!backups.chromium?.length} onClick={async () => { try { await api('/api/browser/rollback', { method: 'POST', body: { name: 'chromium' } }); toast('Chromium rolled back', 'success'); load(); } catch (e) { toast(e.message, 'error'); } }}>Rollback Chromium</button>

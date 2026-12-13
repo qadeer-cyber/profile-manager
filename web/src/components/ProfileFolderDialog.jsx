@@ -37,8 +37,7 @@ export function ProfileFolderDialog({ from, onClose, onSaved }) {
     <form id="profile-folder-form" onSubmit={save}>
       {deleting
         ? <p>Delete “{from}”? Only empty folders without subfolders or profiles in Trash can be deleted.</p>
-        : <><label>Folder path<input autoFocus required value={path} maxLength={240} disabled={busy} onChange={event => setPath(event.target.value)} /></label>
-          <p className="muted">Use / for nesting, for example Projects/Research. Create the parent first.</p></>}
+        : <><label>Folder path<input autoFocus required value={path} maxLength={240} disabled={busy} placeholder="Projects/Research" onChange={event => setPath(event.target.value)} /></label></>}
       {error && <p className="bad" role="alert">{error}</p>}
     </form>
   </Dialog>;

@@ -25,5 +25,15 @@ export function proxyTestState(profile, now = Date.now()) {
   const at = test.testedAt ? new Date(test.testedAt) : null;
   const when = at && !Number.isNaN(+at) ? at : null;
   const ageMinutes = when ? Math.max(0, Math.round((now - +when) / 60000)) : null;
-  return { state: test.status === 'failed' ? 'failed' : 'ok', error: test.error || '', testedAt: test.testedAt || null, ageMinutes };
+  const latencyMs = Number.isFinite(test.latencyMs) && test.latencyMs >= 0 ? Math.round(test.latencyMs) : null;
+  return { state: test.status === 'failed' ? 'failed' : 'ok', error: test.error || '', testedAt: test.testedAt || null, ageMinutes, latencyMs, speed: proxySpeed(latencyMs) };
+}
+
+// Speed band of a successful proxy test, from the round trip of one request through the proxy. The bands are rough:
+// under 400 ms feels quick, over 1200 ms makes heavy admin pages (Shopify and similar) noticeably slow.
+export function proxySpeed(latencyMs) {
+  if (latencyMs == null) return null;
+  if (latencyMs < 400) return 'fast';
+  if (latencyMs <= 1200) return 'medium';
+  return 'slow';
 }

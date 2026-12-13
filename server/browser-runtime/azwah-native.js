@@ -8,13 +8,34 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Server } from 'proxy-chain';
 import { db, getSetting, setSetting } from '../db.js';
 import { geoIpCredentials } from '../geoip-settings.js';
-import { resolveProxyLocationWithRetry } from '../proxy-location.js';
+import { proxyExitRotated, resolveProxyLocationWithRetry } from '../proxy-location.js';
 import { isAlive, killTree } from '../proc.js';
 import { isPackaged, azwahNativeTestAvailable } from '../testflags.js';
 import { nativeIdentityArgs, nativeIdentityFor, noiseSeedsFor } from './native-identity.js';
 import { chromiumPolicyArgs } from '../webrtc-policy.js';
 import { strictPreconditions } from '../protection-presets.js';
+import { binaryVerifyFresh, binaryVerifyRecord } from './binary-verify-cache.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
+import { applyMemorySaver } from './memory-saver.js';
+
+// Windows groups taskbar buttons by AppUserModelID, which Chromium derives from the user-data-dir folder NAME. A shared
+// name ('azwah-native') put every profile under one taskbar icon, so each profile's folder carries its own id. An existing
+// folder (the old name, or one copied from another profile) is renamed in place, never copied: the same files, cookies
+// and logins. If the rename fails (for example a file is still locked) the folder keeps working under its current name.
+const NATIVE_DIR = /^azwah-native(-[0-9a-f]{8})?$/;
+export function nativeDirFor(dir, profileId) {
+  const tag = createHash('sha256').update(String(profileId)).digest('hex').slice(0, 8);
+  const wanted = path.join(dir, `azwah-native-${tag}`);
+  if (fs.existsSync(wanted)) return wanted;
+  let existing = [];
+  try { existing = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && NATIVE_DIR.test(e.name)).map(e => e.name); } catch {}
+  if (existing.length === 1) {
+    const current = path.join(dir, existing[0]);
+    try { fs.renameSync(current, wanted); return wanted; } catch { return current; }
+  }
+  if (existing.includes('azwah-native')) return path.join(dir, 'azwah-native');
+  return wanted;
+}
 
 export const RECEIPT_NOT_READY = new Set(['ENOENT', 'EBUSY', 'EPERM', 'EACCES']);
 const error = (message, code = 'AZWAH_NATIVE_UNAVAILABLE') =>
@@ -116,6 +137,11 @@ async function ensureSandboxAccess(directory) {
 }
 
 async function verifyBinary(binary, expected) {
+  let stat;
+  try { stat = fs.statSync(binary); }
+  catch { throw error('The configured native Azwah browser binary could not be read.'); }
+  // Reuse a previous full hash while the file is byte-identical; only re-hash when it actually changes.
+  if (binaryVerifyFresh(loadVerifyCache()[binary], stat, expected)) return;
   const hash = createHash('sha256');
   try {
     for await (const chunk of fs.createReadStream(binary)) hash.update(chunk);
@@ -123,7 +149,13 @@ async function verifyBinary(binary, expected) {
     throw error('The configured native Azwah browser binary could not be read.');
   }
   if (hash.digest('hex') !== expected) throw error('A native Azwah browser binary SHA-256 does not match.');
+  recordVerified(binary, binaryVerifyRecord(stat, expected));
 }
+// The verified-binary cache (keyed by file identity) lives below verifyBinary on purpose: the sandbox-grant check
+// above must never be cached, and a source test enforces that by scanning the text between the two functions.
+const VERIFY_CACHE_KEY = 'native-binary-verified';
+function loadVerifyCache() { try { const v = getSetting(VERIFY_CACHE_KEY, null); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
+function recordVerified(binary, record) { try { const all = loadVerifyCache(); all[binary] = record; setSetting(VERIFY_CACHE_KEY, all); } catch { /* a cache write must never fail a launch */ } }
 
 function proxyRelay(proxy) {
   const scheme = { http: 'http', https: 'https', socks5: 'socks5h' }[proxy.type];
@@ -172,7 +204,7 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
   if (isPackaged()) await ensureSandboxAccess(path.dirname(exe));
   checkCancelled();
 
-  const nativeDir = path.join(dir, 'azwah-native');
+  const nativeDir = nativeDirFor(dir, profile.id);
   fs.mkdirSync(nativeDir, { recursive: true });
   if (fs.lstatSync(nativeDir).isSymbolicLink()) throw error('Linked native Azwah storage is unsupported.');
   const receipt = path.join(nativeDir, `.ready-${randomUUID()}`);
@@ -216,6 +248,9 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     checkCancelled();
     if (!assignmentCurrent()) throw error('The assigned proxy changed during native launch.', 'PROXY_BROWSER_IDENTITY_FAILED');
     const args = [`--user-data-dir=${nativeDir}`, '--no-first-run', '--no-default-browser-check', ...NATIVE_LOG_ARGS];
+    // Each window's title (taskbar hover, Alt+Tab) starts with the profile name, so profiles are easy to tell apart.
+    const windowName = String(profile.name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80);
+    if (windowName) args.push(`--window-name=${windowName}`);
     // Opt-in canvas readback protection: a new secret per launch, so values are stable within a site for this
     // session and differ between sites, profiles and launches (docs/privacy-threat-model.md).
     // Seeds are persistent per profile (and fingerprint generation): the same fingerprint on every launch, a new one only on request.
@@ -234,6 +269,8 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     args.push(...webrtcArgs);
     const webrtcMode = webrtcArgs[0]?.split('=')[1];
     if (webrtcMode) applyWebRtcPreference(nativeDir, webrtcMode);
+    // Memory Saver: written only when the profile has the setting (new profiles get it on); see memory-saver.js.
+    applyMemorySaver(nativeDir, profile.advancedSettings?.experimental?.memorySaver);
     if (opts.url) {
       const url = new URL(opts.url);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw error('Enter an HTTP or HTTPS website URL.');
@@ -282,17 +319,27 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
       try {
         if (!assignmentCurrent()) throw error('The assigned proxy changed.');
         if (location && Date.now() - lastProbe >= 30000) {
-          const current = await resolveLocation();
+          // A check that cannot finish (internet down, proxy briefly unreachable, lookup service slow) is not a reason
+          // to close the browser: all its traffic goes through the relay and the proxy, never direct, so nothing leaks
+          // while the network is down. The check is tried again later. Only a proxy reassignment or a CONFIRMED change of
+          // the exit identity (a successful check with a different IP/timezone/location) closes or restarts the browser.
+          let current;
+          try { current = await resolveLocation(); } catch {
+            lastProbe = Date.now();
+            if (!invalidated) monitor = setTimeout(recheck, 1000).unref();
+            return;
+          }
           if (invalidated) return;
           if (!assignmentCurrent()) throw error('The assigned proxy changed.');
-          rotation = ['ip', 'timezone', 'latitude', 'longitude', 'accuracy'].some(key => current[key] !== location[key]);
+          // Only a changed timezone/country (what is fixed into the browser at launch) closes the browser. A plain IP
+          // rotation or small coordinate drift within the same timezone/country is normal and keeps the browser open.
+          rotation = proxyExitRotated(current, location, { strict: getSetting('strictProxyExitPinning', false) });
           if (rotation) throw error('The proxy exit identity changed.');
-          if (current.expiresAt !== location.expiresAt) {
-            location = { ...current, browserExitVerifiedAt: location.browserExitVerifiedAt,
-              nativeTimezoneVerifiedAt: location.nativeTimezoneVerifiedAt };
-            delete location.browserVerifiedAt;
-            setSetting(locationKey, location);
-          }
+          // Not a real identity change: keep the stored exit (IP/coordinates) current for the badge and next check.
+          location = { ...current, browserExitVerifiedAt: location.browserExitVerifiedAt,
+            nativeTimezoneVerifiedAt: location.nativeTimezoneVerifiedAt };
+          delete location.browserVerifiedAt;
+          setSetting(locationKey, location);
           lastProbe = Date.now();
         }
       } catch {

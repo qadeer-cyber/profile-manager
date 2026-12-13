@@ -298,6 +298,8 @@ try {
 is_debug = false
 is_component_build = false
 is_chrome_branded = false
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
 target_cpu = "x64"
 symbol_level = 0
 '@
