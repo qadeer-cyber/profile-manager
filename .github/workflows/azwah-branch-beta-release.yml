@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.12'
-  SOURCE_SHA: 3bea962e36b36d5c46c722bac1fa11cb961aec16
-  ACCEPTANCE_RUN: '48319767366'
-  EXPECTED_SHA256: 'a761753e0290c8aa5b0e1c8ba1391b1b24e968caced31d10e07ac3f3b46ec9e6'
+  VERSION: '2.0.0-beta.13'
+  SOURCE_SHA: c4451cec32c3f2fc274046a620ecb6fc3f912a2a
+  ACCEPTANCE_RUN: '49081027646'
+  EXPECTED_SHA256: 'b4e7c3fb4b5b56a47d1793f0fb8e5d1cc514295111bd6b52248cdbd2b5d08c1c'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -85,19 +85,18 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.12 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.13 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Proxies page naya premium look (card grid): har proxy ka card health ring (0-100), country flag, status (Working/Failing/Untested) aur recent latency sparkline dikhata hai — sab real local check data se. Upar stat tiles + search/filter.
-          - Proxy test ab zyada bharosemand: pehle ek hi IP-check service par faisla hota tha, is liye theek proxy bhi "failed (unknown)" dikh jati thi. Ab kai services try hoti hain, aur faisla is par hota hai ke proxy ne connection khola ya nahi. Asli wajah saaf dikhti hai: "proxy refused" (traffic khatam / rate-limit / IP block), "credentials rejected" (ghalat user/pass), "connection dropped", ya "inconclusive" (proxy theek hai par check service ne jawab nahi diya).
-          - Poori app se faaltu explainer/help text hata di — saaf aur premium look. Zaroori cheezein (status, counts, warnings, validation) waise hi hain.
+          - Facebook / Instagram / YouTube ki videos ab chalengi. AZWAH Chromium me ab proprietary codecs (H.264 / AAC / MP4) shamil hain (ffmpeg "Chrome" branding ke saath), is liye "Sorry, we're having trouble playing this video" wala masla khatam. Anti-detect fingerprint wahi rehta hai.
+          - Canvas fingerprint protection pehle ki tarah mojood hai (is build me verify kiya gaya).
+          - Is beta line ki baaki behtari: poori app se faaltu explainer/help text hata di (saaf, premium look; status/counts/warnings/validation waise hi), Proxies page ka naya card-grid (health ring, country flag, status, real latency sparkline), aur ek installer packaging fix.
 
-          - New premium Proxies page (card grid): each proxy card shows a health ring (0-100), country flag, status (Working/Failing/Untested) and a recent latency sparkline — all from real local check data. Stat tiles and search/filter on top.
-          - More reliable proxy test: it used to judge a proxy by a single IP-check service, so a working proxy could show "failed (unknown)". It now tries several services and judges by whether the proxy opened the connection. The real reason is shown clearly: "proxy refused" (out of traffic / rate-limited / IP not allowed), "credentials rejected" (wrong user/pass), "connection dropped", or "inconclusive" (the proxy connected but no check service answered).
-          - Removed clutter explainer/help text across the whole app for a cleaner, premium look. Functional bits (status, counts, warnings, validation) are kept.
-          - Includes everything from beta.11: Proxies card grid is built on it, the compact table-first UI, the pre-launch consistency check, and Team sharing & roles.
+          - Facebook / Instagram / YouTube videos now play. AZWAH Chromium now includes the proprietary codecs (H.264 / AAC / MP4) via ffmpeg "Chrome" branding, so the "Sorry, we're having trouble playing this video" error is gone. The anti-detect fingerprint is unchanged.
+          - Canvas fingerprint protection is present as before (verified in this build).
+          - Also from this beta line: removed clutter explainer/help text across the whole app (cleaner premium look; status, counts, warnings and validation kept), the new Proxies card grid (health ring, country flag, status and a real latency sparkline), and an installer packaging fix.
           - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
-          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
+          - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests incl. codec + canvas). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
           Verify: compare the SHA-256 of Azwah-Setup-x64.exe with SHA256SUMS.txt.
           NOTES
