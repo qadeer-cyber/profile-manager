@@ -167,6 +167,7 @@ function ProxyCard({ p, testing, selected, onToggle, onTest, onTag, onHistory, o
     <div className="pcard-exit">
       {cc && <span className="pcard-flag">{flagEmoji(cc)}</span>}
       <span className="mono-sm">{p.type}://{p.host}:{p.port}</span>
+      {p.location && <span className="pcard-pin" title={`Location pinned: ${p.location.latitude.toFixed(3)}, ${p.location.longitude.toFixed(3)}${p.location.timezone ? ' · ' + p.location.timezone : ''}`}>📍 pinned</span>}
     </div>
     <div className="pcard-line small">
       {st === 'ok' && p.lastTest?.ip ? <span className="ok-text">{p.lastTest.ip}</span>
@@ -197,11 +198,32 @@ function ProxyEditor({ proxy, onClose, onSaved, templateMode = false }) {
   const isTemplate = templateMode || !!proxy?.tags?.includes('template');
   const [f, setF] = useState(() => proxy ? { ...proxy, password: '', tags: proxy.tags.filter(t => t !== 'template').join(', ') } : { name: '', type: 'http', host: '', port: '', username: '', password: '', tags: '' });
   const [clearPw, setClearPw] = useState(false), [result, setResult] = useState(null), [saving, setSaving] = useState(false);
+  // Optional manual geo pin for this proxy's exit. Empty latitude/longitude means "detect from the proxy IP".
+  const [loc, setLoc] = useState(() => proxy?.location || null);
+  const [detecting, setDetecting] = useState(false);
+  const setLocField = (k, v) => setLoc(l => ({ ...(l || {}), [k]: v }));
+  const detect = async () => {
+    if (!proxy) return;
+    setDetecting(true);
+    try {
+      const r = await api(`/api/proxies/${proxy.id}/test?location=1`, { method: 'POST' });
+      if (r.location && r.location.latitude != null) { setLoc({ latitude: r.location.latitude, longitude: r.location.longitude, timezone: r.location.timezone || '', accuracy: r.location.accuracy || '' }); toast('Location detected — review and Save to pin it', 'success'); }
+      else toast(r.locationError || (r.ok ? 'No location could be resolved for this proxy exit' : 'Proxy test failed'), 'error');
+    } catch (e) { toast(e.message, 'error'); }
+    setDetecting(false);
+  };
   const set = (k, v) => setF({ ...f, [k]: v });
   const save = async (andTest) => {
     if (!f.host.trim() || !f.port) return toast('Host and port are required', 'error');
     const body = { name: f.name.trim() || undefined, type: f.type, host: f.host.trim(), port: Number(f.port), username: f.username, tags: f.tags.split(',').map(t => t.trim()).filter(t => t && t !== 'template') };
     if (f.password || !proxy) body.password = f.password; else if (clearPw) body.password = '';
+    // The manual pin travels on edits of a live proxy only. Blank coordinates clear it (back to auto-detect).
+    if (proxy && !isTemplate) {
+      const lat = Number(loc?.latitude), lon = Number(loc?.longitude);
+      body.location = Number.isFinite(lat) && String(loc?.latitude).trim() !== '' && Number.isFinite(lon) && String(loc?.longitude).trim() !== ''
+        ? { latitude: lat, longitude: lon, ...(loc.timezone ? { timezone: String(loc.timezone).trim() } : {}), ...(loc.accuracy ? { accuracy: Number(loc.accuracy) } : {}) }
+        : null;
+    }
     setSaving(true);
     try {
       const url = !proxy
@@ -227,6 +249,21 @@ function ProxyEditor({ proxy, onClose, onSaved, templateMode = false }) {
     </div>
     {proxy?.hasPassword && <label className="check"><input type="checkbox" checked={clearPw} onChange={e => setClearPw(e.target.checked)} /> Remove saved password</label>}
     <label>Tags<input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="comma, separated" /></label>
+    {!isTemplate && <fieldset className="proxy-geo">
+      <legend>Exit location</legend>
+      <p className="muted small">Where this proxy exits, used for geolocation, timezone and Google Maps. Leave blank to detect it from the proxy IP; pin it when detection lands in the wrong place.</p>
+      <div className="proxy-grid">
+        <label>Latitude<input inputMode="decimal" value={loc?.latitude ?? ''} onChange={e => setLocField('latitude', e.target.value)} placeholder="e.g. 31.9686" /></label>
+        <label>Longitude<input inputMode="decimal" value={loc?.longitude ?? ''} onChange={e => setLocField('longitude', e.target.value)} placeholder="e.g. -99.9018" /></label>
+        <label>Timezone<input value={loc?.timezone ?? ''} onChange={e => setLocField('timezone', e.target.value)} placeholder="Auto from coordinates" /></label>
+        <label>Accuracy (m)<input inputMode="numeric" value={loc?.accuracy ?? ''} onChange={e => setLocField('accuracy', e.target.value.replace(/\D/g, ''))} placeholder="5000" /></label>
+      </div>
+      <div className="row">
+        <button type="button" disabled={!proxy || detecting} onClick={detect}>{detecting ? 'Detecting…' : 'Detect from proxy'}</button>
+        <button type="button" className="ghost" disabled={!loc} onClick={() => setLoc(null)}>Clear pin</button>
+      </div>
+      {!proxy && <p className="muted small">Save the proxy first, then detect or pin its location.</p>}
+    </fieldset>}
     {proxy?.assignedProfiles > 0 && <p className="muted">Used by {plural(proxy.assignedProfiles, 'profile')}. Running profiles pick up changes on their next launch.</p>}
   </Dialog>;
 }

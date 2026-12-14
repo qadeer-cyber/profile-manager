@@ -37,6 +37,10 @@
 .pcard-exit { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pcard-flag { font-size: 15px; line-height: 1; }
 .pcard-exit .mono-sm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.pcard-pin { flex: none; font-size: 11px; color: var(--text-2); background: var(--surface-2, rgba(127,127,127,.12)); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.proxy-geo { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 10px; padding: 10px 12px; margin-top: 6px; }
+.proxy-geo > legend { padding: 0 6px; font-weight: 600; font-size: 13px; }
+.proxy-geo .row { gap: 8px; margin-top: 8px; }
 .pcard-line { min-height: 16px; }
 
 .pcard-metrics { display: flex; align-items: flex-end; gap: 14px; }
