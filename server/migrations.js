@@ -243,6 +243,13 @@ export const migrations = [
         PRIMARY KEY (member_id, workspace_id))`);
       db.exec('CREATE INDEX IF NOT EXISTS idx_team_member_workspaces_ws ON team_member_workspaces(workspace_id)');
     } },
+  { version: 24, name: 'proxies.location_override (manual geo pin)', up: db => {
+      // An optional, user-pinned exit location for a proxy. When set, it wins over MaxMind/DB-IP lookups,
+      // so Google Maps and any site that reads geolocation show the coordinates the user chose for this proxy.
+      // JSON: { latitude, longitude, accuracy?, timezone? }. NULL means "detect automatically" (the default).
+      const cols = db.prepare('PRAGMA table_info(proxies)').all().map(c => c.name);
+      if (!cols.includes('location_override')) db.exec('ALTER TABLE proxies ADD COLUMN location_override TEXT');
+    } },
 ];
 
 // Copy the database file before any pending migration changes it. The copy is the

@@ -223,6 +223,8 @@ const row2p = (r, batch) => {
   let proxy = null, secretError = null;
   if (lib) {
     proxy = { id: lib.id, revision: lib.updated_at, name: lib.name, type: lib.type, host: lib.host, port: lib.port, username: lib.username, password: '',
+      // A user-pinned exit location (optional); when present it wins over GeoIP lookups at launch.
+      locationOverride: safeLocationOverride(lib.location_override),
       // Result of the last proxy test (cleared whenever the proxy endpoint is edited); the fleet view shows a failed one.
       lastTest: { status: lib.last_test_status ?? null, error: lib.last_test_error ?? null, latencyMs: lib.last_test_latency_ms ?? null, testedAt: lib.last_tested_at ?? null } };
     try { proxy.password = decrypt(lib.password); } catch (e) { secretError = e.message; }
@@ -1292,10 +1294,47 @@ function safeProviderMeta(raw) {
   }
   return out;
 }
+// A stored manual geo pin for a proxy. Returns a clean {latitude, longitude, accuracy, timezone} or null.
+function safeLocationOverride(raw) {
+  if (raw == null || raw === '') return null;
+  let p; try { p = JSON.parse(raw); } catch { return null; }
+  if (!p || typeof p !== 'object') return null;
+  const { latitude, longitude } = p;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  const out = { latitude, longitude };
+  // Accuracy radius in metres; default to a city-scale 5 km when unset so the blue dot is not pinpoint-precise.
+  out.accuracy = Number.isFinite(p.accuracy) && p.accuracy >= 1 ? Math.min(p.accuracy, 500000) : 5000;
+  if (typeof p.timezone === 'string' && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(p.timezone)) {
+    try { out.timezone = new Intl.DateTimeFormat('en', { timeZone: p.timezone }).resolvedOptions().timeZone; } catch { /* drop invalid */ }
+  }
+  return out;
+}
+// Validate a manual-pin payload from the API. null/empty clears the pin; otherwise lat+long are required.
+function validLocationOverride(body) {
+  if (body == null || body === '' || (typeof body === 'object' && Object.keys(body).length === 0)) return null;
+  if (typeof body !== 'object') throw err(400, 'location must be an object or null');
+  const latitude = Number(body.latitude), longitude = Number(body.longitude);
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) throw err(400, 'latitude must be between -90 and 90');
+  if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) throw err(400, 'longitude must be between -180 and 180');
+  const out = { latitude, longitude };
+  if (body.accuracy != null) {
+    const accuracy = Number(body.accuracy);
+    if (!Number.isFinite(accuracy) || accuracy < 1 || accuracy > 500000) throw err(400, 'accuracy must be 1..500000 metres');
+    out.accuracy = accuracy;
+  }
+  if (body.timezone != null && body.timezone !== '') {
+    if (typeof body.timezone !== 'string' || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(body.timezone)) throw err(400, 'invalid IANA timezone');
+    try { out.timezone = new Intl.DateTimeFormat('en', { timeZone: body.timezone }).resolvedOptions().timeZone; }
+    catch { throw err(400, 'unsupported IANA timezone'); }
+  }
+  return out;
+}
 function publicProxy(r) {
   if (!r) return r;
   return { id: r.id, name: r.name, type: r.type, host: r.host, port: r.port, username: r.username, hasPassword: !!r.password, tags: JSON.parse(r.tags),
     provider: r.provider || null, providerRef: r.provider_ref || null, providerMeta: safeProviderMeta(r.provider_meta),
+    // Manual geo pin for this proxy's exit, or null to detect automatically. When set it overrides GeoIP at launch.
+    location: safeLocationOverride(r.location_override),
     lastTest: { status: r.last_test_status ?? null, ip: r.last_test_ip ?? null, latencyMs: r.last_test_latency_ms ?? null, error: r.last_test_error ?? null, testedAt: r.last_tested_at ?? null },
     // Recent health checks (oldest→newest) for the card sparkline. A small bounded slice, not the full history.
     latencySeries: db.prepare('SELECT status, latency_ms AS latencyMs, tested_at AS testedAt FROM proxy_checks WHERE proxy_id=? ORDER BY tested_at DESC LIMIT 14').all(r.id).reverse(),
@@ -1323,6 +1362,11 @@ function patchProxy(id, b) {
   const endpointChanged = ['type', 'host', 'port', 'username'].some(k => next[k] !== r[k]) || 'password' in b;
   db.prepare(`UPDATE proxies SET name=?,type=?,host=?,port=?,username=?,password=?,tags=?,updated_at=?${endpointChanged ? ',last_test_status=NULL,last_test_ip=NULL,last_test_latency_ms=NULL,last_test_error=NULL,last_tested_at=NULL' : ''} WHERE id=?`)
     .run(next.name, next.type, next.host, next.port, next.username, next.password, JSON.stringify(next.tags), new Date().toISOString(), id);
+  // The manual geo pin is independent of the endpoint: set it, change it, or clear it (location: null) without a re-test.
+  if ('location' in b) {
+    const pin = validLocationOverride(b.location);
+    db.prepare('UPDATE proxies SET location_override=?, updated_at=? WHERE id=?').run(pin ? JSON.stringify(pin) : null, new Date().toISOString(), id);
+  }
   return publicProxy(proxyRow(id));
 }
 function deleteProxy(id, force) {

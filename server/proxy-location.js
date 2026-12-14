@@ -3,6 +3,24 @@ import { DBIP_SOURCE, lookupDbipLocation } from './dbip-location.js';
 import { BlockList, isIP } from 'node:net';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
+import tzLookup from 'tz-lookup';
+
+// Label stored on a location result that came from a user's manual pin rather than a GeoIP source.
+export const MANUAL_SOURCE = 'Manual pin';
+
+// Normalise a proxy's stored location override into { latitude, longitude, accuracy, timezone }, or null.
+// Timezone falls back to the one implied by the coordinates so the browser's clock still matches the pin.
+export function manualPin(override) {
+  if (!override || typeof override !== 'object') return null;
+  const { latitude, longitude } = override;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  const accuracy = Number.isFinite(override.accuracy) && override.accuracy >= 1 ? Math.min(override.accuracy, 500000) : 5000;
+  let timezone = typeof override.timezone === 'string' ? override.timezone : null;
+  if (!timezone) { try { timezone = tzLookup(latitude, longitude); } catch { timezone = null; } }
+  if (timezone) { try { timezone = new Intl.DateTimeFormat('en', { timeZone: timezone }).resolvedOptions().timeZone; } catch { timezone = null; } }
+  if (!timezone) return null;
+  return { latitude, longitude, accuracy, timezone };
+}
 
 const blocked = new BlockList();
 for (const [network, prefix] of [
@@ -152,6 +170,18 @@ export async function resolveProxyLocation(proxy, { read, save, request = reques
     }) || {};
     const provider = account && key ? cityServices[service] : null;
     const source = provider?.label ?? DBIP_SOURCE;
+    // A user-pinned location wins over every GeoIP source: the user told us where this proxy exits, so that is what
+    // Google Maps and any site reading geolocation should see. We still observe the real exit IP (above and below) to
+    // confirm the proxy is up and to detect rotation, but the coordinates and timezone come from the pin.
+    const pin = manualPin(proxy?.locationOverride);
+    if (pin) {
+      if (await observe() !== ip) throw fail('The proxy exit IP changed during location detection. Retry with a consistent proxy exit.', 'PROXY_EXIT_ROTATED');
+      const result = { ip, latitude: pin.latitude, longitude: pin.longitude, accuracy: pin.accuracy, radiusKm: Math.round(pin.accuracy / 1000),
+        timezone: pin.timezone, country: null, region: null, city: null, approximate: true, source: MANUAL_SOURCE,
+        proxyId: proxy.id, proxyRevision: proxy.revision ?? null, expiresAt: now() + 24 * 60 * 60 * 1000 };
+      save?.(result);
+      return result;
+    }
     const cached = read?.();
     if (cached?.ip === ip && (cached.source ?? cityServices.geoip.label) === source && cached.proxyId === proxy.id &&
         (cached.proxyRevision ?? null) === (proxy.revision ?? null) && cached.expiresAt > now()) return cached;
