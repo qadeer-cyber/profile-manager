@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyProxyProbeError, isTransientProxyProbeError, publicIp, probeProxyExit, resolveProxyLocation, resolveProxyLocationWithRetry, validateProxyLocation } from '../server/proxy-location.js';
+import { classifyProxyProbeError, isTransientProxyProbeError, publicIp, probeProxyExit, resolveProxyLocation, resolveProxyLocationWithRetry, validateProxyLocation, manualPin, MANUAL_SOURCE } from '../server/proxy-location.js';
 
 const ip = '8.8.8.8';
 const fixture = {
@@ -162,4 +162,35 @@ test('launch retries one transient exit-probe failure and never retries a perman
   await assert.rejects(resolveProxyLocationWithRetry(proxy, { offlineLookup, credentials: () => ({}), request: async () => { probes++; throw Object.assign(new Error('x'), { code: 'PROXY_AUTH_REQUIRED' }); } }, { sleep }),
     e => e.code === 'PROXY_AUTH_REQUIRED');
   assert.deepEqual([probes, sleeps.length], [1, 0]);
+});
+
+test('manual pin overrides every GeoIP source, keeps the live exit IP and derives a timezone', async () => {
+  const pinned = { ...proxy, id: 'pinned', locationOverride: { latitude: 31.9686, longitude: -99.9018 } }; // Texas
+  const calls = [];
+  const request = async (url) => { calls.push(new URL(url).hostname); return { ip }; };
+  let saved;
+  const result = await resolveProxyLocation(pinned, { request, read: () => null, save: v => { saved = v; }, now: () => 1000 });
+  assert.equal(result.ip, ip, 'still reports the real observed exit IP');
+  assert.equal(result.latitude, 31.9686);
+  assert.equal(result.longitude, -99.9018);
+  assert.equal(result.source, MANUAL_SOURCE);
+  assert.equal(result.accuracy, 5000, 'defaults to a city-scale radius');
+  assert.equal(result.timezone, 'America/Chicago', 'timezone derived from the pinned coordinates');
+  assert.ok(!calls.some(h => h.includes('maxmind') || h.includes('db-ip')), 'no GeoIP provider is queried when a pin is set');
+  assert.equal(saved.source, MANUAL_SOURCE, 'the pinned result is cached');
+});
+
+test('manual pin still fails when the proxy exit IP rotates mid-check', async () => {
+  const pinned = { ...proxy, id: 'pinned-rotate', locationOverride: { latitude: 31.9686, longitude: -99.9018, timezone: 'America/Chicago', accuracy: 1200 } };
+  let n = 0;
+  await assert.rejects(resolveProxyLocation(pinned, { request: async () => ({ ip: ++n === 1 ? ip : '1.1.1.1' }), read: () => null, now: () => 1000 }), /changed during/);
+  assert.equal(n, 2, 'observes the exit before and after applying the pin');
+});
+
+test('manualPin normalises coordinates, clamps accuracy and rejects bad input', () => {
+  assert.equal(manualPin(null), null);
+  assert.equal(manualPin({ latitude: 100, longitude: 0 }), null);
+  const p = manualPin({ latitude: 31.9686, longitude: -99.9018, accuracy: 9_999_999 });
+  assert.equal(p.accuracy, 500000, 'accuracy clamped to 500 km');
+  assert.equal(p.timezone, 'America/Chicago');
 });

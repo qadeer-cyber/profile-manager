@@ -22,12 +22,14 @@ test('migration 22 adds only an index: no column, existing rows untouched, odd s
   insert.run('e', 'empty settings', '[]', '', '', now, now, '');
   const before = db.prepare('SELECT * FROM profiles ORDER BY id').all();
   const columnsBefore = db.prepare('PRAGMA table_info(profiles)').all().map(c => c.name);
-  const result = migrate(db, migrations);
+  // Apply up to migration 22 only, so this stays a focused test of migration 22 as later migrations are added.
+  const upTo22 = migrations.filter(m => m.version <= 22);
+  const result = migrate(db, upTo22);
   assert.deepEqual(result.applied, [22]);
   assert.deepEqual(db.prepare('SELECT * FROM profiles ORDER BY id').all(), before, 'profile rows are byte-for-byte unchanged');
   assert.deepEqual(db.prepare('PRAGMA table_info(profiles)').all().map(c => c.name), columnsBefore, 'no column was added');
   assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_profiles_saved_mac_label'").get());
-  assert.deepEqual(migrate(db, migrations).applied, [], 'running it again does nothing');
+  assert.deepEqual(migrate(db, upTo22).applied, [], 'running it again does nothing');
 
   // The lookups the app uses: correct results ...
   const saved = db.prepare(`SELECT id FROM profiles WHERE (${SAVED_MAC_LABEL_SQL}) = ?`);

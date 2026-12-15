@@ -63,21 +63,27 @@ function StatCard({ icon, value, label, onClick, children, tone }) {
   return onClick ? <button type="button" className="stat-card" onClick={onClick}>{body}</button> : <div className="stat-card">{body}</div>;
 }
 
-// The Profiles page header: mark, title, and the four summary cards. Counts come from the same model as before.
-export function ProfilesHero({ total, running, errors, proxyFailed, onShow, activity }) {
+// The Profiles page header: a slim, table-first bar (Multilogin-style) — small title on the left, compact clickable
+// counters on the right. Counts come from the same model as before; the big summary cards, mountain art and session
+// sparkline were removed so the profile table is the focus of the page.
+function HeroCount({ n, label, scope, cls, onShow }) {
+  const inner = <><strong>{n}</strong><span>{label}</span></>;
+  return scope
+    ? <button type="button" className={'hero-count ' + (cls || '')} onClick={() => onShow(scope)}>{inner}</button>
+    : <span className={'hero-count ' + (cls || '')}>{inner}</span>;
+}
+export function ProfilesHero({ total, running, errors, proxyFailed, onShow }) {
   const model = fleetModel({ total, running, errors, proxyFailed });
   const idle = model.keys.find(k => k.key === 'idle')?.count ?? 0;
   const problems = model.keys.filter(k => k.key === 'err' || k.key === 'proxy');
-  return <section className="hero" aria-label="Profile summary">
-    <HeroArt />
+  return <section className="hero hero-slim" aria-label="Profile summary">
     <div className="hero-text"><h1>Profiles</h1><p>Manage isolated browser sessions and their network settings.</p></div>
-    <div className="hero-cards">
-      <StatCard icon="play" tone="run" value={running} label="Running" onClick={() => onShow('running')} />
-      <StatCard icon="pause" value={idle} label="Idle" />
-      <StatCard icon="profiles" value={total} label={total === 1 ? 'Total Profile' : 'Total Profiles'} onClick={() => onShow('all')} />
-      <StatCard icon="layers" value="" label="" ><span className="stat-spark"><Sparkline samples={activity} /><span className="stat-caption">Running this session</span></span></StatCard>
+    <div className="hero-counts" role="group" aria-label="Profile counts">
+      <HeroCount n={running} label="Running" scope="running" onShow={onShow} />
+      <HeroCount n={idle} label="Idle" onShow={onShow} />
+      <HeroCount n={total} label={total === 1 ? 'Total' : 'Total'} scope="all" onShow={onShow} />
+      {problems.map(k => <HeroCount key={k.key} n={k.count} label={k.label} scope={k.scope} cls={'hero-problem ' + k.key} onShow={onShow} />)}
     </div>
-    {problems.length > 0 && <div className="hero-problems">{problems.map(k => <button type="button" key={k.key} className={'hero-chip ' + k.key} onClick={() => onShow(k.scope)}><strong>{k.count}</strong> {k.label}</button>)}</div>}
   </section>;
 }
 

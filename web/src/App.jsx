@@ -11,6 +11,7 @@ import { DiagnosticsPage } from './pages/DiagnosticsPage.jsx';
 import { TrashPage } from './pages/TrashPage.jsx';
 import { TemplatesPage } from './pages/TemplatesPage.jsx';
 import { WorkspacesPage } from './pages/WorkspacesPage.jsx';
+import { TeamPage } from './pages/TeamPage.jsx';
 import { CookieRobotPage } from './pages/CookieRobotPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { MonitoringPage } from './pages/MonitoringPage.jsx';
@@ -41,13 +42,27 @@ function FleetBar({ total, running, errors, proxyFailed, onShow }) {
   </div>;
 }
 const NAV = [['profiles', 'Profiles'], ['proxies', 'Proxies'], ['extensions', 'Extensions'], ['workspaces', 'Workspaces'], ['cookie-robot', 'Automation'], ...(SHOW_ADMIN ? [['license-admin', 'License admin']] : []), ['diagnostics', 'Help and diagnostics'], ['settings', 'Settings']];
-const MORE = [['dashboard', 'Dashboard'], ['templates', 'Templates'], ['monitoring', 'Monitoring'], ['activation', 'Edition']];
+const MORE = [['dashboard', 'Dashboard'], ['templates', 'Templates'], ['team', 'Team'], ['monitoring', 'Monitoring'], ['activation', 'Edition']];
 export function App() {
   const toast = useToast();
   const [updateRequest, setUpdateRequest] = useState(0);
   const openUpdates = () => { setPage('settings'); setUpdateRequest(count => count + 1); };
   const [update, setUpdate] = useState(null);
   const [remindedVersion, setRemindedVersion] = useState(null);
+  // Shown once after an update: the version change and the profiles that were running when it began.
+  const [updateReport, setUpdateReport] = useState(null);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => { window.pm?.updateReport?.().then(r => r && setUpdateReport(r)).catch(() => {}); }, []);
+  async function restartProfiles() {
+    setRestarting(true);
+    let started = 0;
+    for (const id of updateReport.runningIds) {
+      try { await api(`/api/profiles/${id}/launch`, { method: 'POST' }); started += 1; } catch { /* deleted or already running */ }
+    }
+    setRestarting(false);
+    setUpdateReport(null);
+    toast(`${started} of ${updateReport.runningIds.length} profile${updateReport.runningIds.length === 1 ? '' : 's'} started again`);
+  }
   useEffect(() => {
     const refresh = () => window.pm?.updateStatus?.().then(setUpdate).catch(() => {});
     refresh();
@@ -118,7 +133,10 @@ export function App() {
       if (e.id && !names.current[e.id]) { try { names.current[e.id] = (await api(`/api/profiles/${e.id}`)).name; } catch {} }
       e.name = names.current[e.id];
       setEventsLog(l => [...l.slice(-50), e]);
+      if (e.type === 'profile:page-crashed') toast(`${e.name || 'A profile'}: a page crashed ("Aw, Snap!"). Reload the tab; if it keeps happening, copy the lifecycle report from Diagnostics and send it.`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'profile:crashed') toast(`${e.name || 'A profile'}: ${crashSummary(e.error)}`, 'error', `${e.type}|${e.id}|${e.at}`);
+      if (e.type === 'profile:crash-restart') toast(`${e.name || 'A profile'}: crashed — restarting automatically (attempt ${e.attempt}/${e.maxAttempts}).`, 'info', `${e.type}|${e.id}|${e.at}`);
+      if (e.type === 'profile:crash-restart-stopped') toast(`${e.name || 'A profile'}: crashed too many times; automatic restart stopped. Start it again when ready.`, 'error', `${e.type}|${e.id}|${e.at}`);
       if (e.type === 'browser:install' && e.state === 'done') { toast('Chromium installed', 'success'); setBrowserMissing(false); }
       if (e.type === 'browser:install' && e.state === 'failed') toast('Chromium download failed: ' + e.error, 'error');
       if (!refreshesNow(e)) reloadMeta();
@@ -168,7 +186,7 @@ export function App() {
         <div className="side-section">Manage</div>
         <button data-nav="trash" className={'nav' + (page === 'trash' ? ' sel' : '')} onClick={() => setPage('trash')}><Icon name="trash" />Trash <span className="count">{meta.trashCount ?? 0}</span></button>
         <button data-nav="backup" className={'nav' + (page === 'settings' && settingsEntry === 'backup' ? ' sel' : '')} onClick={() => { setSettingsEntry('backup'); setPage('settings'); setBackupRequest(value => value + 1); }}><Icon name="download" />Backup</button>
-        {MORE.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} onClick={() => setPage(k)}><Icon name={k} />{label}</button>)}
+        {MORE.map(([k, label]) => <button key={k} data-nav={k} className={'nav' + (page === k ? ' sel' : '')} onClick={() => setPage(k)}><Icon name={k === 'team' ? 'user' : k} />{label}</button>)}
         <details className="profile-scopes">
           <summary>Profile collections</summary>
         <button className={'nav' + (page === 'profiles' && scope === 'all' && folder === '__all' ? ' sel' : '')} onClick={() => { setScope('all'); showProfiles('__all'); }}><Icon name="profiles" />All profiles <span className="count">{meta.profileCount ?? ''}</span></button>
@@ -194,8 +212,16 @@ export function App() {
       <main className="content" data-shot={page}>
         {page === 'profiles' && <ProfilesHero total={meta.profileCount ?? 0} running={meta.running.length} errors={meta.errorCount ?? 0} proxyFailed={meta.proxyFailedCount ?? 0}
           activity={activity} onShow={nextScope => nextScope === 'all' ? showProfiles('__all', 'all') : showProfiles('__all', nextScope)} />}
+        {updateReport && <div className="notice" role="status">
+          AZWAH updated from {updateReport.from} to {updateReport.to}.{' '}
+          {updateReport.runningIds.length > 0 && <>{updateReport.runningIds.length} profile{updateReport.runningIds.length === 1 ? ' was' : 's were'} running before the update.{' '}
+            <button className="primary" disabled={restarting} onClick={() => void restartProfiles()}>{restarting ? 'Starting…' : 'Start them again'}</button>{' '}</>}
+          <button onClick={() => setUpdateReport(null)}>Dismiss</button>
+        </div>}
         {update?.status === 'available' && update.latest.version !== remindedVersion && <div className="notice" role="status">
-          AZWAH update {update.latest.version} is available.{' '}
+          {update.transfer?.status === 'verified' && update.transfer.version === update.latest.version
+            ? <>AZWAH {update.latest.version} is downloaded and ready to install.{' '}</>
+            : <>AZWAH update {update.latest.version} is available.{' '}</>}
           <button onClick={openUpdates}>View update</button>{' '}
           <button onClick={() => setRemindedVersion(update.latest.version)}>Remind me later</button>
         </div>}
@@ -212,6 +238,7 @@ export function App() {
         {page === 'trash' && <TrashPage />}
         {page === 'templates' && <TemplatesPage reloadMeta={reloadMeta} profileCount={meta.profileCount ?? 0} />}
         {page === 'workspaces' && <WorkspacesPage onOpenProfiles={openWorkspaceProfiles} />}
+        {page === 'team' && <TeamPage />}
         {page === 'cookie-robot' && <CookieRobotPage />}
         {page === 'proxies' && <ProxiesPage />}
         {page === 'extensions' && <ExtensionsPage />}

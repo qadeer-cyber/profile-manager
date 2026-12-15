@@ -20,7 +20,7 @@ export function WorkspacesPage({ onOpenProfiles }) {
   }, [toast, q]);
   useEffect(() => { load(); }, [load]);
   return <>
-    <header className="page-head"><div><h1>Workspaces</h1><p className="muted">Local workspaces with encrypted snapshots and an optional self-hosted sync relay. Optional vault lock when OS secure storage is available ({vault?.backend || '…'}).</p></div>
+    <header className="page-head"><div><h1>Workspaces</h1><p className="muted">Vault lock: {vault?.backend || '…'}</p></div>
       <div className="row"><button onClick={() => setDialog({ kind: 'sync' })}>Pull shared workspace</button><button onClick={() => setDialog({ kind: 'restoreEncrypted' })}>Restore encrypted workspace</button>
         <label className="file-btn">Import JSON<input type="file" accept="application/json,.json" onChange={async e => {
           const file = e.target.files?.[0];

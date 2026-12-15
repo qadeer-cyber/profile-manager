@@ -141,3 +141,8 @@
   .tool-group{flex-wrap:wrap}
 }
 .profiles .row-badge.health-warn{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+/* Proxy speed from the last successful test: quiet when fast, amber when slow. */
+.profiles .row-badge.proxy-speed{font-variant-numeric:tabular-nums}
+.profiles .row-badge.proxy-speed.speed-fast{color:var(--ok,var(--muted));border-color:transparent}
+.profiles .row-badge.proxy-speed.speed-medium{color:var(--muted)}
+.profiles .row-badge.proxy-speed.speed-slow{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}

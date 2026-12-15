@@ -1,6 +1,7 @@
 // Part 4 qualification of AZWAH Chromium (the patched native browser) on Windows, run against the tested archive by
 // .github/workflows/azwah-native-live.yml. Synthetic data only; the proxy is a local authenticated fixture whose exit
 // is the runner's own network. Requires AZWAH_NATIVE_CHROMIUM_EXE / _SHA256 / _DLL_SHA256 for the archive under test.
+import { nativeDirFor } from '../server/browser-runtime/azwah-native.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -14,6 +15,7 @@ import { Server } from 'proxy-chain';
 function socks5Fixture(username, password, onAuth) {
   const sockets = new Set();
   const server = net.createServer(socket => {
+    if (outage.down) return socket.destroy();
     sockets.add(socket);
     socket.on('error', () => socket.destroy());
     socket.on('close', () => sockets.delete(socket));
@@ -62,6 +64,8 @@ function socks5Fixture(username, password, onAuth) {
     close: () => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }),
   };
 }
+// While down, the proxy fixture refuses every connection: what the browser sees when the internet or the proxy is down.
+const outage = { down: false };
 const PROTOCOL = process.env.PM_TEST_SOCKS5 === '1' ? 'socks5' : 'http';
 
 const CYCLES = Number(process.env.AZWAH_NATIVE_CYCLES || 30);
@@ -82,6 +86,7 @@ test('AZWAH Chromium: authenticated ' + PROTOCOL + ' proxy with proxy timezone, 
   const proxy = PROTOCOL === 'socks5'
     ? socks5Fixture(username, password, ok => { if (ok) authenticated++; else rejected++; })
     : new Server({ host: '127.0.0.1', port: 0, prepareRequestFunction: request => {
+      if (outage.down) throw new Error('network down (test outage)');
       const ok = request.username === username && request.password === password;
       if (ok) authenticated++; else rejected++;
       return { requestAuthentication: !ok };
@@ -118,10 +123,20 @@ test('AZWAH Chromium: authenticated ' + PROTOCOL + ' proxy with proxy timezone, 
       'the patched browser confirmed the proxy exit IP and applied the proxy timezone (startup receipt)');
     console.log(`# proxy exit timezone ${location.timezone} (source ${location.source}); authenticated requests so far ${authenticated}`);
     assert.ok(authenticated > 0, 'browser traffic went through the authenticated proxy');
-    const dirA = path.join(userDataDir(proxied.id), 'azwah-native');
-    const dirB = path.join(userDataDir(direct.id), 'azwah-native');
+    const dirA = nativeDirFor(userDataDir(proxied.id), proxied.id);
+    const dirB = nativeDirFor(userDataDir(direct.id), direct.id);
     assert.notEqual(dirA, dirB);
     assert.ok(fs.existsSync(path.join(dirA, 'Default')) && fs.existsSync(path.join(dirB, 'Default')), 'each profile has its own browser data');
+    // Internet/proxy outage: the periodic exit check cannot finish. The browser must stay open (its traffic still only
+    // goes through the proxy) and keep working when the network is back. Owner report 2026-12-04: before this fix the
+    // browser closed itself (exit code 1) whenever the internet dropped.
+    outage.down = true;
+    await new Promise(resolve => setTimeout(resolve, 75_000));
+    assert.equal(engine.isRunning(proxied.id), true, 'browser stays open while the proxy/internet is down');
+    outage.down = false;
+    await new Promise(resolve => setTimeout(resolve, 45_000));
+    assert.equal(engine.isRunning(proxied.id), true, 'browser still open after the network is back');
+    console.log('# outage: browser stayed open through 75 s of proxy outage and after recovery');
     await api('POST', `/profiles/${proxied.id}/stop`, null, 200);
     await api('POST', `/profiles/${direct.id}/stop`, null, 200);
     assert.equal(exitTypeOf(path.join(dirA, 'Default', 'Preferences')) === 'Crashed', false, 'proxy profile not marked Crashed');
