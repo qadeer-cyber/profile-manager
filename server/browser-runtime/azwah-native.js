@@ -17,6 +17,7 @@ import { strictPreconditions } from '../protection-presets.js';
 import { binaryVerifyFresh, binaryVerifyRecord } from './binary-verify-cache.js';
 import { applyWebRtcPreference } from '../webrtc-settings.js';
 import { applyMemorySaver } from './memory-saver.js';
+import { applyChromiumLanguagePreferences, followProxyRegional } from '../regional-preferences.js';
 
 // Windows groups taskbar buttons by AppUserModelID, which Chromium derives from the user-data-dir folder NAME. A shared
 // name ('azwah-native') put every profile under one taskbar icon, so each profile's folder carries its own id. An existing
@@ -271,6 +272,15 @@ export async function launchAzwahNative(profile, dir, opts, checkCancelled, onRo
     if (webrtcMode) applyWebRtcPreference(nativeDir, webrtcMode);
     // Memory Saver: written only when the profile has the setting (new profiles get it on); see memory-saver.js.
     applyMemorySaver(nativeDir, profile.advancedSettings?.experimental?.memorySaver);
+    // Follow the proxy: when the profile sets no language of its own, the proxy exit country's language/locale is
+    // used (like the Chrome Stable path), so Accept-Language, navigator.language(s) and the UI locale line up with
+    // the proxy's country. A profile that sets its own language keeps it. Written to Default/Preferences and args.
+    const regional = followProxyRegional(profile.browserSettings || {}, proxy ? location : null);
+    applyChromiumLanguagePreferences(nativeDir, regional);
+    if (regional.languages.length) {
+      args.push('--accept-lang=' + regional.languages.join(','));
+      args.push('--lang=' + (regional.locale || regional.languages[0]));
+    }
     if (opts.url) {
       const url = new URL(opts.url);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw error('Enter an HTTP or HTTPS website URL.');
