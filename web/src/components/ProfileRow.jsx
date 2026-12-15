@@ -27,6 +27,7 @@ export function ProfileRow({ p, st, columns, selected, busy, onToggle, on }) {
     { key: 'automation', label: 'Automation (CDP / WebDriver)', ariaLabel: `Automation ${p.name}`, icon: 'bolt', hidden: !p.automationEnabled, onSelect: on.automation },
     { key: 'proxy', label: 'Proxy connection', ariaLabel: `Proxy ${p.name}`, icon: 'proxies', separatorBefore: true, onSelect: on.proxy },
     { key: 'test-proxy', label: 'Test proxy', ariaLabel: `Test proxy for ${p.name}`, icon: 'proxies', hidden: !p.proxy, disabled: busy, onSelect: on.testProxy },
+    { key: 'location-test', label: 'Location & leak self-test', ariaLabel: `Location self-test for ${p.name}`, icon: 'info', disabled: busy, onSelect: on.locationTest },
     { key: 'storage', label: 'Storage', ariaLabel: `Storage ${p.name}`, icon: 'storage', onSelect: on.storage },
     { key: 'export', label: 'Export portable backup (.pmp)', ariaLabel: `Export ${p.name}`, icon: 'download', disabled: busy || p.running, title: p.running ? 'Stop the profile before exporting' : undefined, onSelect: on.export },
     { key: 'clone', label: 'Clone', ariaLabel: `Clone ${p.name}`, icon: 'copy', disabled: busy, onSelect: on.clone },

@@ -205,6 +205,10 @@ export function ProfilesPage({ meta, reloadMeta, folder, setFolder, workspaceFil
     automation: () => setDialog({ kind: 'automation', data: p }),
     proxy: () => setDialog({ kind: 'proxy-switch', data: p }),
     testProxy: () => testProxies([p]),
+    locationTest: () => act(p.id, null, async () => {
+      const r = await api(`/api/profiles/${p.id}/launch`, { method: 'POST', body: { url: location.origin + '/selftest.html' } });
+      const m = launchMessage(p.name, r); toast(m.text, m.kind);
+    }),
     storage: () => setDialog({ kind: 'storage', data: p }),
     export: () => setDialog({ kind: 'portable', data: p }),
     clone: () => clone(p),
