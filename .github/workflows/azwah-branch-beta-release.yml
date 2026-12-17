@@ -13,10 +13,10 @@ permissions:
 concurrency:
   group: azwah-branch-beta-release
 env:
-  VERSION: '2.0.0-beta.14'
-  SOURCE_SHA: b2e1430ad073add9a96c427c14994e679ddb2c89
-  ACCEPTANCE_RUN: '49439516964'
-  EXPECTED_SHA256: '412d64d5d9f30fa6a798a10b29f4f3472c5262312b5590d5aac86c7b9e7c1f56'
+  VERSION: '2.0.0-beta.15'
+  SOURCE_SHA: 9e354fe9c42faf4d46044bd5950824a8b5f952b1
+  ACCEPTANCE_RUN: '50041034471'
+  EXPECTED_SHA256: 'c6fff7f70607114fd41d86fca378a6a6cd3f4e69895e66d960453452cdd8ae21'
 jobs:
   release:
     if: contains(github.event.head_commit.message, '[azwah-beta-release]')
@@ -85,18 +85,16 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$REL" >/dev/null
           echo "tag $TAG -> $REL"
           cat > notes.md <<'NOTES'
-          AZWAH 2.0.0-beta.14 (pre-release, owner-requested).
+          AZWAH 2.0.0-beta.15 (pre-release, owner-requested).
 
           Kya naya hai:
-          - Proxy location consistency: ab har proxy pe uski sahi exit location "pin" kar sakte ho (Proxies → Edit → Exit location: khud daalo ya "Detect from proxy"). Pin set ho to Google Maps aur har site wahi coordinates dikhati hai jo proxy ki hain — "IP Texas, lat/long doosra state" wala masla khatam.
-          - Har profile ke menu me naya "Location & leak self-test": geolocation coords (Google Maps button ke saath), timezone, language/locale, exit IP aur WebRTC IP sab ek jagah — device pe foran confirm karne ke liye.
-          - Free DB-IP ki location accuracy ab realistic (city-scale) hai, pehle wale bade vague circle ke bajaye tight pin. MaxMind (optional, max accuracy) Settings → Proxy location me.
-          - Pichhli beta ka Facebook/Instagram/YouTube video codec fix (H.264 / AAC / MP4) aur canvas protection pehle ki tarah mojood hain.
+          - Auto follow-proxy language: ab AZWAH Chromium (native) proxy exit country ke hisaab se browser ki language/locale bhi khud set karta hai (pehle sirf timezone + location follow hoti thi). Yani proxy Germany ka ho to navigator.language aur Accept-Language bhi German — ek aur consistency leak band. Jo profile apni language khud set kare, wahi rehti hai.
+          - Pichhli beta ka proxy location consistency sab mojood: per-proxy location pin (Proxies → Edit → Exit location), aur har profile ke menu me "Location & leak self-test" (geolocation coords + Google Maps button, timezone, language/locale, exit IP, WebRTC IP ek jagah).
+          - Facebook/Instagram/YouTube video codec fix (H.264 / AAC / MP4) aur canvas protection pehle ki tarah mojood.
 
-          - Proxy location consistency: pin each proxy's real exit location (Proxies → Edit → Exit location: type it or "Detect from proxy"). When pinned, Google Maps and every site show the proxy's coordinates, so the "IP in Texas but lat/long in another state" mismatch is gone.
-          - New per-profile "Location & leak self-test": navigator.geolocation coordinates (with an Open-in-Google-Maps button), timezone, language/locale, exit IP and WebRTC IP side by side, to confirm everything on a real device.
-          - Free DB-IP location accuracy is now realistic (city-scale), a tight pin instead of a continent-sized circle. MaxMind stays optional (street-level) in Settings → Proxy location.
-          - The previous beta's Facebook/Instagram/YouTube codec fix (H.264 / AAC / MP4) and canvas protection are both still present.
+          - Auto follow-proxy language: the native AZWAH Chromium now also sets the browser language/locale from the proxy exit country (previously only timezone + geolocation followed the proxy). A German exit now reports a German navigator.language and Accept-Language, closing one more consistency leak. A profile that sets its own language keeps it.
+          - All of the previous beta's proxy location consistency is included: per-proxy location pin (Proxies → Edit → Exit location) and the per-profile "Location & leak self-test" (geolocation coordinates with an Open-in-Google-Maps button, timezone, language/locale, exit IP and WebRTC IP side by side).
+          - The Facebook/Instagram/YouTube codec fix (H.264 / AAC / MP4) and canvas protection are both still present.
           - Source: the files of commit __SOURCE_SHA__ (the tested installer's commit). The tag points at a release commit with those files and the repository's CI workflow files.
           - Tested on GitHub-hosted Windows Server (install, upgrade, online update with preserved profiles, uninstall, AZWAH Chromium live tests incl. codec + canvas). Not tested on a Windows 10/11 PC. Unsigned: Windows SmartScreen will warn.
 
