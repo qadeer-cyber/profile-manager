@@ -3,6 +3,28 @@ import fs from 'fs';
 import path from 'path';
 import { validateBrowserSettings } from './browser-settings.js';
 
+// The everyday locale/languages of a country (ISO-3166-1 alpha-2), e.g. 'DE' -> de-DE.
+// Uses ICU's own likely-subtags data (no hand-maintained table). Returns null for an
+// unknown or malformed code so the caller can leave the host default in place.
+export function localeFromCountry(country) {
+  if (!/^[A-Z]{2}$/.test(country || '')) return null;
+  try {
+    const maximized = new Intl.Locale('und-' + country).maximize();
+    const locale = maximized.language + '-' + country;
+    return { locale, languages: [locale, maximized.language] };
+  } catch { return null; }
+}
+
+// Regional settings a launch should actually use. When a profile sets its own locale or languages they win.
+// Otherwise, if it follows a located proxy exit, the exit country's language is used so the profile does not
+// present the host language on a foreign proxy. `location` is the resolved proxy exit ({ country, ... }) or null.
+export function followProxyRegional(browserSettings, location) {
+  const regional = validateBrowserSettings(browserSettings || {});
+  if (regional.locale || regional.languages.length) return regional;
+  const derived = location && localeFromCountry(location.country);
+  return derived ? { ...regional, locale: derived.locale, languages: derived.languages } : regional;
+}
+
 function preferenceFile(dir) {
   const root = path.resolve(dir);
   const prefDir = path.join(root, 'Default');

@@ -103,10 +103,11 @@ export function dbipRecordLocation(record, ip, timezoneAt = tzLookup) {
   return {
     ip, latitude, longitude, timezone, country, city: record.city?.names?.en ?? null,
     region: record.subdivisions?.[0]?.names?.en ?? null,
-    approximate: true, radiusKm: null,
-    // CDP requires a numeric accuracy. This conservative value is policy,
-    // not an accuracy measurement provided by DB-IP.
-    accuracy: 1_000_000, accuracyEstimated: true,
+    approximate: true, radiusKm: 50,
+    // CDP requires a numeric accuracy. DB-IP City Lite does not report one, so this is a city/region-scale
+    // estimate (not a measurement): large enough to stay honest about IP geolocation, small enough that the
+    // map pin lands tightly on the exit city instead of a continent-sized, obviously-synthetic circle.
+    accuracy: 50_000, accuracyEstimated: true,
   };
 }
 

@@ -19,7 +19,7 @@ export function MonitoringPage() {
   }, [load, auto]);
   return <>
     <header className="page-head">
-      <div><h1>Advanced monitoring</h1><div className="muted">Optional process and launch metrics. Profile screens stay uncluttered.</div></div>
+      <div><h1>Advanced monitoring</h1></div>
       <div className="row">
         <label className="check"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Auto-refresh (5s)</label>
         <button onClick={() => load(true)} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh now'}</button>

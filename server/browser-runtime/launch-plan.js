@@ -7,7 +7,7 @@ import { browserContextSettings, validateBrowserSettings } from '../browser-sett
 import { chromiumPolicyArgs, validateWebRtcSettings } from '../webrtc-policy.js';
 import { verifyWebRtcLaunchArgs, applyWebRtcPreference } from '../webrtc-settings.js';
 import { advancedLaunchPlan, applyAdvancedPreferences } from '../advanced-launch.js';
-import { applyChromiumLanguagePreferences } from '../regional-preferences.js';
+import { applyChromiumLanguagePreferences, localeFromCountry } from '../regional-preferences.js';
 import { verifyFingerprintLaunchArgs, assertPrivateNetworkLaunchPolicy } from '../fingerprint-settings.js';
 import { readHostDisplays } from '../window-placement.js';
 import { executableCompatibility } from '../chromium-lifecycle.js';
@@ -82,10 +82,9 @@ export async function buildProfileLaunchPlan(p, opts = {}) {
       locationOverride = await resolveProxyLocationWithRetry(p.proxy, { read: () => cached,
         save: requireStable ? undefined : value => setSetting(key, value), credentials: geoIpCredentials });
       regional.timezoneId = locationOverride.timezone;
-      if (/^[A-Z]{2}$/.test(locationOverride.country || '') && !regional.locale && !regional.languages.length) {
-        const inferred = new Intl.Locale('und-' + locationOverride.country).maximize();
-        regional.locale = inferred.language + '-' + locationOverride.country;
-        regional.languages = [regional.locale, inferred.language];
+      if (!regional.locale && !regional.languages.length) {
+        const followed = localeFromCountry(locationOverride.country);
+        if (followed) { regional.locale = followed.locale; regional.languages = followed.languages; }
       }
     } else if (mode === 'system') {
       regional.timezoneId = '';
@@ -107,10 +106,9 @@ export async function buildProfileLaunchPlan(p, opts = {}) {
       } catch (error) { failure = error; }
       proxyPreflight = manualProxyPreflight(found, failure);
       if (proxyPreflight.state === 'block') throw failure;
-      if (found && /^[A-Z]{2}$/.test(found.country || '') && !regional.locale && !regional.languages.length) {
-        const inferred = new Intl.Locale('und-' + found.country).maximize();
-        regional.locale = inferred.language + '-' + found.country;
-        regional.languages = [regional.locale, inferred.language];
+      if (found && !regional.locale && !regional.languages.length) {
+        const followed = localeFromCountry(found.country);
+        if (followed) { regional.locale = followed.locale; regional.languages = followed.languages; }
       }
     } else if (geo.latitude != null && geo.longitude != null) {
       if (geo.accuracy == null) throw httpErr(409, 'Set a manual accuracy in meters before launching.', 'CHROME_MANUAL_ACCURACY_REQUIRED');

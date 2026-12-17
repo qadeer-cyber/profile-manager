@@ -5,13 +5,15 @@ import { officeUserDataPath, adoptLegacyData } from './office-upgrade.js';
 import { app, BrowserWindow, safeStorage, ipcMain, shell, session, Menu, dialog, clipboard } from 'electron';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { applyPackagedFlag } from '../server/testflags.js';
 import { durableShutdown } from '../server/shutdown.js';
 import { classifyLaunch, writeSmokeRejection } from './smoke-gate.js';
 
-import { downloadUpdate } from './update-download.js';
+import { adoptInstaller, cachedInstaller, downloadUpdate } from './update-download.js';
+import { markHealthy, noteStart, recordInstall, rollbackInfo, takeReport } from './update-journal.js';
 import { launchUpdateHelper } from './update-install.js';
 import { createUpdateChecker } from './release-updates.js';
 import { loopbackUpdateTransport } from './update-test-transport.js';
@@ -19,6 +21,8 @@ import { loopbackUpdateTransport } from './update-test-transport.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SMOKE = process.env.PM_SMOKE === '1';
 let updateSmoke = null;
+let updateStartup = async () => false;
+let updateHealthy = () => {};
 // Overwrite any inherited value before the backend is loaded (dynamic import in startBackend).
 applyPackagedFlag(process.env, app.isPackaged);
 const packageMetadata = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'));
@@ -127,11 +131,39 @@ function createWindow() {
     else dialog.showErrorBox('Azwah Multi Browser', `The window crashed repeatedly (${d.reason}). Details: ${logFile}`);
   });
   win.webContents.on('unresponsive', () => logErr('renderer unresponsive'));
+  // UI zoom: the whole window renders at the saved factor (default 1.0). Re-applied on every load because a
+  // reload resets the zoom. Ctrl/Cmd with +, - or 0 adjusts it, like a browser tab.
+  win.webContents.on('did-finish-load', () => { try { win.webContents.setZoomFactor(readUiZoom()); } catch {} });
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    let next = null;
+    if (input.key === '=' || input.key === '+') next = readUiZoom() + 0.1;
+    else if (input.key === '-' || input.key === '_') next = readUiZoom() - 0.1;
+    else if (input.key === '0') next = 1;
+    if (next === null) return;
+    event.preventDefault();
+    const z = writeUiZoom(next);
+    try { win.webContents.setZoomFactor(z); } catch {}
+  });
   win.loadURL(backend.url);
   return win;
 }
 
+const UI_PREFS = () => path.join(userData, 'ui-prefs.json');
+const clampZoom = z => Math.min(1.5, Math.max(0.5, Math.round(z * 20) / 20));
+function readUiZoom() {
+  try { const z = Number(JSON.parse(fs.readFileSync(UI_PREFS(), 'utf8')).zoom); return clampZoom(Number.isFinite(z) ? z : 1); } catch { return 1; }
+}
+function writeUiZoom(z) {
+  const zoom = clampZoom(Number(z) || 1);
+  try { const prev = (() => { try { return JSON.parse(fs.readFileSync(UI_PREFS(), 'utf8')); } catch { return {}; } })();
+    fs.writeFileSync(UI_PREFS(), JSON.stringify({ ...prev, zoom })); } catch {}
+  return zoom;
+}
+
 ipcMain.on('pm:get-ui-token', e => { e.returnValue = uiToken; });
+ipcMain.handle('pm:ui-zoom-get', () => readUiZoom());
+ipcMain.handle('pm:ui-zoom-set', (_e, value) => { const z = writeUiZoom(value); try { win?.webContents.setZoomFactor(z); } catch {} return z; });
 ipcMain.handle('pm:open-data-dir', () => shell.openPath(process.env.PM_DATA_DIR));
 // Copy only this device's identity. Renderer callers cannot supply clipboard contents.
 ipcMain.handle('pm:copy-device-code', async event => {
@@ -168,37 +200,93 @@ if (app.isPackaged && process.platform === 'win32' && packageMetadata.azwahChrom
   let transfer = null;
   let controller = null;
   let verifiedFile = null;
-  ipcMain.handle('pm:update-status', event => {
-    authorizeUpdateRequest(event);
-    return { ...checker.status(), transfer };
-  });
-  ipcMain.handle('pm:update-download', async event => {
-    authorizeUpdateRequest(event);
+  const cacheDir = () => path.join(userData, 'update-cache');
+  const prefsFile = () => path.join(userData, 'update-prefs.json');
+  const readPrefs = () => { try { return { autoDownload: true, ...JSON.parse(fs.readFileSync(prefsFile(), 'utf8')) }; } catch { return { autoDownload: true }; } };
+  // Speed over the last ~8 seconds of samples, and the time left at that speed.
+  let samples = [];
+  const noteProgress = received => {
+    const now = Date.now();
+    samples = samples.filter(([t]) => now - t < 8000).concat([[now, received]]);
+    const [t0, r0] = samples[0];
+    const speed = now - t0 >= 1000 ? Math.max(0, Math.round((received - r0) * 1000 / (now - t0))) : transfer.speed ?? null;
+    transfer = { ...transfer, received, speed, retry: null, etaSeconds: speed ? Math.round((transfer.size - received) / speed) : null };
+  };
+  async function startDownload() {
     const { latest, status } = checker.status();
     if (quitStarted || controller || status !== 'available') return;
     if (transfer?.status === 'verified' && transfer.version === latest.version) return;
     controller = new AbortController();
     verifiedFile = null;
-    transfer = { status: 'downloading', version: latest.version, size: latest.size, received: 0 };
+    samples = [];
+    transfer = { status: 'downloading', version: latest.version, size: latest.size, received: 0, speed: null, etaSeconds: null, retry: null };
     try {
-      verifiedFile = await downloadUpdate(latest, { signal: controller.signal, progress: received => { transfer.received = received; }, ...(testTransport ? { fetchAsset: testTransport } : {}) });
-      transfer = { ...transfer, status: 'verified', sha256: latest.sha256 };
+      verifiedFile = await downloadUpdate(latest, {
+        cacheDir: cacheDir(), currentVersion: app.getVersion(), signal: controller.signal, progress: noteProgress,
+        onRetry: ({ attempt, received }) => { transfer = { ...transfer, received, speed: null, etaSeconds: null, retry: attempt }; },
+        ...(testTransport ? { fetchAsset: testTransport } : {}),
+      });
+      transfer = { ...transfer, status: 'verified', sha256: latest.sha256, received: latest.size, speed: null, etaSeconds: 0, retry: null };
     } catch {
-      transfer = { ...transfer, status: controller.signal.aborted ? 'cancelled' : 'failed' };
+      transfer = { ...transfer, status: controller.signal.aborted ? 'cancelled' : 'failed', speed: null, etaSeconds: null };
     } finally {
       controller = null;
     }
+  }
+  // Background download after a check finds a newer version (unless turned off in Settings). Install still needs one click.
+  async function checkAndMaybeDownload() {
+    const state = await checker.check();
+    if (state.status === 'available' && readPrefs().autoDownload && transfer?.status !== 'cancelled') void startDownload();
+    if (state.installed && !SMOKE) void adoptOwnInstaller(state.installed);
+    return state;
+  }
+  // Keeps a verified copy of the installer that installed this version, so the first update can already be a delta.
+  let adopting = false;
+  async function adoptOwnInstaller(release) {
+    if (adopting) return;
+    adopting = true;
+    try {
+      const candidates = [];
+      try { candidates.push(fs.readFileSync(path.join(path.dirname(process.execPath), 'installer-source.txt'), 'utf16le').replace(/^﻿/, '').trim()); } catch {}
+      try {
+        for (const name of fs.readdirSync(os.tmpdir())) if (name.startsWith('azwah-update-')) candidates.push(path.join(os.tmpdir(), name, 'Azwah-Setup-x64.exe'));
+      } catch {}
+      const result = await adoptInstaller({ cacheDir: cacheDir(), version: app.getVersion(), release, candidates: candidates.filter(Boolean) });
+      if (result === 'adopted') log('update cache: kept a verified copy of this version\'s installer for delta updates');
+    } catch (error) { logErr('update cache', error); }
+  }
+  async function schemaNow() {
+    try { const { db } = await import('../server/db.js'); const { currentVersion } = await import('../server/migrations.js'); return currentVersion(db); } catch { return null; }
+  }
+  ipcMain.handle('pm:update-status', event => {
+    authorizeUpdateRequest(event);
+    return { ...checker.status(), transfer, autoDownload: readPrefs().autoDownload };
   });
-  // One click: asks once in a native dialog, then quits AZWAH and installs the verified installer silently (see startUpdateInstall).
+  ipcMain.handle('pm:update-download', event => { authorizeUpdateRequest(event); return startDownload(); });
+  ipcMain.handle('pm:update-auto', (event, value) => {
+    authorizeUpdateRequest(event);
+    fs.writeFileSync(prefsFile(), JSON.stringify({ ...readPrefs(), autoDownload: value === true }));
+    return readPrefs().autoDownload;
+  });
+  // One click: asks once in a native dialog (naming how many profiles are running), records which profiles were running so
+  // the new version can offer to start them again, then quits AZWAH and installs the verified installer silently.
   ipcMain.handle('pm:update-install', async event => {
     authorizeUpdateRequest(event);
     if (!verifiedFile || transfer?.status !== 'verified' || quitStarted) return { started: false, reason: 'not-ready' };
+    let runningIds = [];
+    try { runningIds = (await import('../server/browsers.js')).runningIds(); } catch {}
+    const running = runningIds.length;
     const { response } = await dialog.showMessageBox(win, {
       type: 'question', title: 'Install AZWAH update', message: `Install version ${transfer.version} and restart AZWAH?`,
-      detail: 'AZWAH will close (running profiles are stopped), the update installs without further prompts and AZWAH starts again. Your profiles and data are kept; a copy of the database is saved before it is upgraded. The installer is unsigned, so Windows may show a trust prompt.',
+      detail: (running ? `${running} profile${running === 1 ? ' is' : 's are'} running. ${running === 1 ? 'It' : 'They'} will be closed normally (logins and tabs are saved), and after the update AZWAH offers to start ${running === 1 ? 'it' : 'them'} again.\n\n` : '')
+        + 'The update installs without further prompts and AZWAH starts again. Your profiles and data are kept; a copy of the database is saved before it is upgraded. The installer is unsigned, so Windows may show a trust prompt.',
       buttons: ['Cancel', 'Install and restart'], defaultId: 0, cancelId: 0,
     });
     if (response !== 1 || !verifiedFile || transfer?.status !== 'verified') return { started: false, reason: 'cancelled' };
+    try {
+      recordInstall(userData, { from: app.getVersion(), to: transfer.version, runningIds, schema: await schemaNow(),
+        previous: await cachedInstaller(cacheDir(), app.getVersion()) });
+    } catch (error) { logErr('update journal', error); }
     return startUpdateInstall({ file: verifiedFile, sha256: transfer.sha256, size: transfer.size });
   });
   ipcMain.handle('pm:update-cancel', event => { authorizeUpdateRequest(event); controller?.abort(); });
@@ -213,16 +301,77 @@ if (app.isPackaged && process.platform === 'win32' && packageMetadata.azwahChrom
     });
     if (response === 1 && file === verifiedFile) shell.showItemInFolder(file);
   });
+  // "Updated from X to Y" once after an update, with the profiles that were running then.
+  ipcMain.handle('pm:update-report', event => { authorizeUpdateRequest(event); return takeReport(userData, app.getVersion()); });
+  ipcMain.handle('pm:update-rollback-info', async event => { authorizeUpdateRequest(event); return rollbackInfo(userData, app.getVersion(), await schemaNow()); });
+  ipcMain.handle('pm:update-rollback', async event => {
+    authorizeUpdateRequest(event);
+    const info = rollbackInfo(userData, app.getVersion(), await schemaNow());
+    if (!info.available || quitStarted) return { started: false, reason: info.reason || 'not-available' };
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Go back to the previous version', message: `Go back to AZWAH ${info.version}?`,
+      detail: 'AZWAH closes (running profiles are closed normally), installs the previous version over this one and starts again. Profiles and data are kept: this version did not change the database.',
+      buttons: ['Cancel', `Go back to ${info.version}`], defaultId: 0, cancelId: 0,
+    });
+    if (response !== 1) return { started: false, reason: 'cancelled' };
+    return startRollback(info.version);
+  });
+  async function startRollback(version) {
+    const previous = await cachedInstaller(cacheDir(), version);
+    if (!previous) return { started: false, reason: 'installer-missing' };
+    log(`going back to ${version}`);
+    return startUpdateInstall({ file: previous.file, sha256: previous.sha256, size: previous.size });
+  }
+  // Before the backend starts: a version that keeps failing to start offers going back (only when the database is unchanged).
+  updateStartup = async () => {
+    let schema = null;
+    try {
+      const file = path.join(process.env.PM_DATA_DIR || path.join(userData, 'data'), 'profiles.db');
+      if (fs.existsSync(file)) {
+        const Database = (await import('better-sqlite3')).default;
+        const probe = new Database(file, { readonly: true, fileMustExist: true });
+        try { schema = probe.prepare('SELECT COALESCE(MAX(version), 0) v FROM schema_version').get().v; } finally { probe.close(); }
+      }
+    } catch {}
+    const start = noteStart(userData, { version: app.getVersion(), schema });
+    if (start.kind !== 'failing' || SMOKE) return false;
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', title: 'AZWAH', message: `AZWAH ${app.getVersion()} did not start properly after the update.`,
+      detail: `Go back to ${start.state.previous.version}? Profiles and data are kept: this version did not change the database.`,
+      buttons: ['Try again', `Go back to ${start.state.previous.version}`], defaultId: 1, cancelId: 0, noLink: true,
+    });
+    if (response !== 1) return false;
+    const result = await startRollback(start.state.previous.version);
+    return !!result.started;
+  };
+  // Installer CI only (PM_SMOKE=1): puts a given previous-version installer in the update cache as the real install path does,
+  // records the update journal, then runs the real "Go back" path without the dialog (relaunch off).
+  updateSmoke.rollback = async (from, previousVersion) => {
+    const { createHash } = await import('node:crypto');
+    const bytes = fs.readFileSync(from);
+    fs.mkdirSync(cacheDir(), { recursive: true });
+    const file = path.join(cacheDir(), `Azwah-Setup-x64-${previousVersion}.exe`);
+    fs.writeFileSync(file, bytes);
+    const note = { version: previousVersion, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+    fs.writeFileSync(file + '.json', JSON.stringify(note));
+    recordInstall(userData, { from: previousVersion, to: app.getVersion(), runningIds: [], schema: await schemaNow(), previous: { ...note, file } });
+    const info = rollbackInfo(userData, app.getVersion(), await schemaNow());
+    if (!info.available) return { info, started: false };
+    const previous = await cachedInstaller(cacheDir(), info.version);
+    return { info, ...startUpdateInstall({ file: previous.file, sha256: previous.sha256, size: previous.size, relaunch: false }) };
+  };
+  // Healthy: the window loaded and stayed up for a minute. Clears the failed-start count for this version.
+  updateHealthy = () => setTimeout(() => { try { markHealthy(userData, app.getVersion()); } catch {} }, 60_000).unref?.();
   app.once('before-quit', () => controller?.abort());
-  ipcMain.handle('pm:update-check', event => { authorizeUpdateRequest(event); return checker.check(); });
+  ipcMain.handle('pm:update-check', event => { authorizeUpdateRequest(event); return checkAndMaybeDownload(); });
   ipcMain.handle('pm:update-open', event => {
     authorizeUpdateRequest(event);
     const state = checker.status();
     if (state.status === 'available') return shell.openExternal(state.latest.url);
   });
   if (!SMOKE) {
-    const startupCheck = setTimeout(() => void checker.check(), 15000);
-    const periodicCheck = setInterval(() => void checker.check(), 6 * 60 * 60 * 1000);
+    const startupCheck = setTimeout(() => void checkAndMaybeDownload(), 15000);
+    const periodicCheck = setInterval(() => void checkAndMaybeDownload(), 6 * 60 * 60 * 1000);
     app.once('before-quit', () => { clearTimeout(startupCheck); clearInterval(periodicCheck); });
   }
 }
@@ -290,10 +439,12 @@ app.whenReady().then(async () => {
       userData=selected;
       process.env.PM_DATA_DIR=path.join(userData,'data');
     }
+    if (await updateStartup()) return;
     await startBackend();
   }
   catch (e) { logErr('backend failed to start', e); dialog.showErrorBox('Azwah Multi Browser could not start', `${e.message}\n\nLog: ${logFile}`); app.exit(1); return; }
   createWindow();
+  win.webContents.once('did-finish-load', () => updateHealthy());
   if (SMOKE) runSmoke().catch(err => { console.error(err); fs.writeFileSync(process.env.PM_SMOKE_RESULT, JSON.stringify({ error: String(err.stack || err) })); app.quit(); });
 });
 
@@ -391,6 +542,14 @@ async function runUpdateSmoke() {
 
 async function runSmoke() {
   if (process.env.PM_SMOKE_UPDATE === '1') { await runUpdateSmoke(); return; }
+  if (process.env.PM_SMOKE_ROLLBACK_FROM && process.env.PM_SMOKE_ROLLBACK_VERSION) {
+    let result;
+    try { result = updateSmoke?.rollback ? await updateSmoke.rollback(process.env.PM_SMOKE_ROLLBACK_FROM, process.env.PM_SMOKE_ROLLBACK_VERSION) : { error: 'no updater' }; }
+    catch (error) { result = { error: error.message }; }
+    fs.writeFileSync(process.env.PM_SMOKE_RESULT, JSON.stringify({ installedVersion: app.getVersion(), ...result }, null, 2));
+    if (!result.started) app.quit();
+    return;
+  }
   // Literal in-app import. Both flags are required; a path is never taken from the environment.
   if (process.env.PM_SMOKE === '1' && process.env.PM_SMOKE_OFFLINE === '1') {
     const { runOfflineSmoke } = await import('./offline-smoke.js');

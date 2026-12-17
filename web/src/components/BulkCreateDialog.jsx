@@ -68,13 +68,11 @@ export function BulkCreateDialog({ folders = [], onClose, onDone }) {
         <label>Proxies, one per line
           <textarea className="bulk-lines" rows={6} spellCheck={false} autoFocus value={text} onChange={e => setText(e.target.value)}
             placeholder={'203.0.113.10:8000:user:password\nsocks5://user:password@203.0.113.11:1080\n203.0.113.12:8000'} aria-describedby="bulk-lines-hint" /></label>
-        <p id="bulk-lines-hint" className="muted small">Up to {BULK_PROXY_LINES_MAX} lines. A line without a scheme uses the type below. Passwords are saved encrypted and are never shown again.</p>
         <label>Type for lines without a scheme<select value={defaultType} onChange={e => setDefaultType(e.target.value)}>
           <option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option></select></label>
       </div>
       <div className="bulk-col">
-        <label>Name pattern<input value={pattern} onChange={e => setPattern(e.target.value)} maxLength={80} aria-describedby="bulk-name-hint" /></label>
-        <p id="bulk-name-hint" className="muted small">Use {'{n}'} for the number, for example “Shop {'{n}'}”.</p>
+        <label>Name pattern<input value={pattern} onChange={e => setPattern(e.target.value)} maxLength={80} placeholder="Shop {n}" /></label>
         <label>First number<input type="number" min={1} max={99999} value={startAt} onChange={e => setStartAt(e.target.value)} /></label>
         <label>Folder (optional)<input list="pm-folders-bulkcreate" value={folder} onChange={e => setFolder(e.target.value)} /></label>
         <datalist id="pm-folders-bulkcreate">{folders.filter(Boolean).map(f => <option key={f} value={f} />)}</datalist>
@@ -82,7 +80,7 @@ export function BulkCreateDialog({ folders = [], onClose, onDone }) {
         <label>Start from template<select value={templateId} onChange={e => setTemplateId(e.target.value)}>
           <option value="">None: new default profiles</option>
           {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-        {templateId ? <p className="muted small">The template’s own settings are used, including its protection.</p>
+        {templateId ? null
           : <label>Protection<select value={protection} onChange={e => setProtection(e.target.value)}>
             <option value="standard">Standard (default)</option><option value="off">Off</option>
             {features && strictAvailability(features).available && <option value="strict">Strict (refuses to open without every protection)</option>}</select></label>}

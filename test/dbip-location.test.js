@@ -17,7 +17,9 @@ test('coordinate-based timezones use IANA summer and winter rules', () => {
     const result = location(row);
     assert.equal(result.country, row[1]);
     assert.equal(result.timezone, row[4]);
-    assert.equal(result.radiusKm, null);
+    assert.equal(result.radiusKm, 50);
+    assert.equal(result.accuracy, 50_000);
+    assert.equal(result.accuracyEstimated, true);
     assert.equal(result.approximate, true);
     const format = new Intl.DateTimeFormat('en', { timeZone: result.timezone, timeZoneName: 'longOffset' });
     assert.deepEqual(['2026-01-15T12:00Z', '2026-07-15T12:00Z'].map(date =>

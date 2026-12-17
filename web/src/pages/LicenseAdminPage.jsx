@@ -37,7 +37,6 @@ export function LicenseAdminPage() {
   return <div className="license-admin-page" data-shot="license-admin">
     <div>
       <header className="page-head"><h1>License administration</h1></header>
-      <p className="muted">Browser profiles stay available while this vault is locked. The signing key remains in the encrypted vault and is not shown here.</p>
       {!status.exists && <section className="panel"><h2>Create organization</h2>
         <label>Organization<input value={form.organization} onChange={set('organization')} /></label>
         <label>Master password (14 characters minimum)<input type="password" value={form.password} onChange={set('password')} autoComplete="new-password" /></label>
@@ -79,7 +78,6 @@ export function LicenseAdminPage() {
           {token && <label>License token<textarea readOnly value={token} rows="4" spellCheck="false" /></label>}
         </section>
         <section className="panel la-card"><h2><span className="la-step">3</span>Office installer</h2>
-          <p className="muted">Builds the installer that carries this organization’s public key.</p>
           <label>Installer version<input value={form.version} onChange={set('version')} /></label>
           <div className="row"><button onClick={() => run('/api/admin/office-installer', {version: form.version}, 'Office installer created')}>Generate Office installer</button></div>
         </section>

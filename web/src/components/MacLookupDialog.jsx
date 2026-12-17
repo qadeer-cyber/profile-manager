@@ -16,14 +16,14 @@ export function MacLookupDialog({ onClose, onOpen }) {
     const timer = setTimeout(() => api('/api/mac-lookup?mac=' + encodeURIComponent(text)).then(setResult).catch(e => { setResult(null); setError(e.message); }), 250);
     return () => clearTimeout(timer);
   }, [text, digits, junk]);
-  const hint = !text ? 'Type a MAC address, or at least 4 hex digits of one.'
-    : junk ? 'A MAC address uses only the digits 0-9 and letters A-F, with “:”, “-” or “.” between bytes.'
-    : digits < 4 ? `${4 - digits} more hex digit${4 - digits === 1 ? '' : 's'} needed.` : digits > 12 ? 'A MAC address has 12 hex digits.' : '';
+  const hint = !text ? ''
+    : junk ? 'Only 0-9 and A-F allowed.'
+    : digits < 4 ? `${4 - digits} more hex digit${4 - digits === 1 ? '' : 's'} needed.` : digits > 12 ? 'Too many digits.' : '';
   return <Dialog wide title="Find profile by MAC address" onClose={onClose} footer={<button onClick={onClose}>Close</button>}>
     <label>MAC address or fragment<input autoFocus className="mono" spellCheck={false} value={text} onChange={e => setText(e.target.value)} placeholder="02:AB:CD:EF:01:23 or AB:CD" aria-describedby="mac-lookup-hint" /></label>
     <p id="mac-lookup-hint" className="muted small" role="status">{error || hint}</p>
     {result && result.matches.length === 0 && <div className="notice" role="status">
-      <strong>No profile has this MAC.</strong> <span className="muted small">It may belong to a real device on your network (a router, a phone, your computer’s own adapter), not to one of your profiles. Profile MACs are labels saved in AZWAH.</span></div>}
+      <strong>No profile has this MAC.</strong></div>}
     {result && result.matches.length > 0 && <ul className="mac-results" aria-label="Matching profiles">
       {result.matches.map(m => <li key={m.id}>
         <div><strong>{m.name}</strong>{m.folder ? <span className="muted small"> · {m.folder}</span> : null} {m.running && <span className="pill on">running</span>}
